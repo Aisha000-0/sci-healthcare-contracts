@@ -54,14 +54,12 @@ use soroban_sdk::{contract, contractimpl, token, Address, Bytes, BytesN, Env, St
 
 #[allow(unused_imports)]
 pub use events::{
-    AdminChanged, AdminProposed, DisputeResolved, Initialized, VoucherAttested, VoucherClaimed,
-    VoucherCreated, VoucherDisputed, VoucherRedeemed, VoucherRefunded, VoucherSettled,
     AdminChanged, AdminProposed, AttestationCapChanged, ClaimReleased, CoFunderRefunded,
     DisputeBondChanged, DisputeBondPosted, DisputeBondReleased, DisputeResolved, DisputeResponded,
     DisputeWindowBoundsChanged, EscrowCapChanged, Initialized, PresenceThresholdChanged,
     VoucherAmountReduced, VoucherAttested, VoucherClaimed, VoucherCoFunded, VoucherCreated,
-    VoucherDeclined, VoucherDisputed, VoucherReassigned, VoucherRedirected, VoucherRefunded,
-    VoucherSettled,
+    VoucherDeclined, VoucherDisputed, VoucherReassigned, VoucherRedeemed, VoucherRedirected,
+    VoucherRefunded, VoucherSettled,
 };
 pub use interfaces::{ReceiptClient, RegistryClient};
 pub use types::{
@@ -467,26 +465,6 @@ impl VoucherEscrow {
         Ok(())
     }
 
-    /// Gives back an overpayment without giving up the voucher.
-    ///
-    /// Permissionless: anyone may trigger settlement of an eligible
-    /// voucher, so a provider is never dependent on the funder or an
-    /// operator to get paid.
-    pub fn settle(env: Env, voucher_id: u64) -> Result<(), VoucherError> {
-        let config = read_config(&env)?;
-        let mut voucher = read_voucher(&env, voucher_id)?;
-
-        if voucher.status != VoucherStatus::Attested {
-            return Err(VoucherError::InvalidStatus);
-        }
-        if env.ledger().timestamp() < voucher.dispute_deadline {
-            return Err(VoucherError::DisputeWindowOpen);
-        }
-
-        Self::pay_out(&env, &config, &mut voucher)?;
-        Ok(())
-    }
-
     /// Redeems part of an attested voucher, paying the clinic an instalment.
     ///
     /// The voucher must be `Attested` and its dispute window closed. `amount`
@@ -634,11 +612,11 @@ impl VoucherEscrow {
         let net = amount - fee;
 
         let token_client = token::Client::new(env, &config.token);
-        let escrow = env.current_contract_address();
 
-        token_client.transfer(&escrow, &voucher.provider, &net);
+        Self::ensure_escrow_covers(env, &token_client, amount)?;
+        Self::send(env, &token_client, &voucher.provider, net)?;
         if fee > 0 {
-            token_client.transfer(&escrow, &config.fee_account, &fee);
+            Self::send(env, &token_client, &config.fee_account, fee)?;
         }
 
         voucher.amount -= amount;
@@ -647,15 +625,26 @@ impl VoucherEscrow {
         if fully {
             voucher.status = VoucherStatus::Settled;
         }
-        write_voucher(env, &voucher);
+        write_voucher(env, &mut voucher);
 
-        ReceiptClient::new(env, &config.receipt_book).mint(
-            &escrow,
-            &voucher.id,
-            &voucher.beneficiary_ref,
+        Self::mint_receipt(env, &config, &voucher, amount)?;
+
+        // Keep the running escrow total and the clinic's exposure in step
+        // with the instalment that just left escrow.
+        decrease_open_escrow(env, amount)?;
+        let exposure = read_exposure(env, &voucher.provider);
+        let new_vouchers = if fully {
+            exposure.vouchers.saturating_sub(1)
+        } else {
+            exposure.vouchers
+        };
+        write_exposure(
+            env,
             &voucher.provider,
-            &voucher.service_code,
-            &amount,
+            &Exposure {
+                vouchers: new_vouchers,
+                value: (exposure.value - amount).max(0),
+            },
         );
 
         VoucherRedeemed {
@@ -674,6 +663,9 @@ impl VoucherEscrow {
                 voucher_id: voucher.id,
                 net,
                 fee,
+                attester_share: 0,
+                service_code: voucher.service_code,
+                amount,
             }
             .publish(env);
         }
@@ -1960,25 +1952,14 @@ impl VoucherEscrow {
         let token_client = token::Client::new(env, &config.token);
 
         let settled_amount = voucher.amount;
-        voucher.amount = 0;
-        voucher.status = VoucherStatus::Settled;
-        write_voucher(env, voucher);
 
-        ReceiptClient::new(env, &config.receipt_book).mint(
-            &escrow,
-            &voucher.id,
-            &voucher.beneficiary_ref,
-            &voucher.provider,
-            &voucher.service_code,
-            &settled_amount,
-        );
         // Effects first: a token or provider contract that re-enters from
         // inside a transfer sees a settled voucher and cannot be paid twice.
         // Any error below rolls the whole call back, status included.
         voucher.status = VoucherStatus::Settled;
         write_voucher(env, voucher);
 
-        Self::ensure_escrow_covers(env, &token_client, voucher.amount)?;
+        Self::ensure_escrow_covers(env, &token_client, settled_amount)?;
         Self::send(env, &token_client, &voucher.provider, net)?;
         if let Some(attester) = &voucher.attester {
             if attester_share > 0 {
@@ -1988,10 +1969,10 @@ impl VoucherEscrow {
         if fee_account_share > 0 {
             Self::send(env, &token_client, &config.fee_account, fee_account_share)?;
         }
-        decrease_open_escrow(env, voucher.amount)?;
+        decrease_open_escrow(env, settled_amount)?;
         Self::release_exposure(env, voucher);
 
-        Self::mint_receipt(env, config, voucher, voucher.amount)?;
+        Self::mint_receipt(env, config, voucher, settled_amount)?;
 
         VoucherSettled {
             provider: voucher.provider.clone(),
@@ -2000,23 +1981,17 @@ impl VoucherEscrow {
             fee,
             attester_share,
             service_code: voucher.service_code,
-            amount: voucher.amount,
+            amount: settled_amount,
         }
         .publish(env);
+
+        // The voucher is fully settled: no balance remains.
+        voucher.amount = 0;
+        write_voucher(env, voucher);
+
         Ok(())
     }
 
-    /// Returns the full escrowed amount to the funder. No fee is taken on
-    /// care that never happened.
-    fn pay_back(env: &Env, config: &Config, voucher: &mut Voucher) {
-        let refunded = voucher.amount;
-        token::Client::new(env, &config.token).transfer(
-            &env.current_contract_address(),
-            &voucher.funder,
-            &refunded,
-        );
-
-        voucher.amount = 0;
     /// Pays a resolved dispute in parts: `to_provider` gross to the clinic
     /// (minus its fee), the fee to the fee account and `to_funder` back to the
     /// funder. The caller has already checked that the parts add up.
@@ -2161,25 +2136,27 @@ impl VoucherEscrow {
     /// care that never happened.
     fn pay_back(env: &Env, config: &Config, voucher: &mut Voucher) -> Result<(), VoucherError> {
         let token_client = token::Client::new(env, &config.token);
+        let refunded = voucher.amount;
         voucher.status = VoucherStatus::Refunded;
-        write_voucher(env, voucher);
 
-        Self::ensure_escrow_covers(env, &token_client, voucher.amount)?;
+        Self::ensure_escrow_covers(env, &token_client, refunded)?;
         let co_funder_share = voucher.co_funder_share;
-        let funder_share = voucher.amount - co_funder_share;
+        let funder_share = refunded - co_funder_share;
         Self::send(env, &token_client, &voucher.funder, funder_share)?;
         if let Some(co_funder) = &voucher.co_funder {
             if co_funder_share > 0 {
                 Self::send(env, &token_client, co_funder, co_funder_share)?;
             }
         }
-        decrease_open_escrow(env, voucher.amount)?;
+        decrease_open_escrow(env, refunded)?;
         Self::release_exposure(env, voucher);
+
+        voucher.amount = 0;
+        write_voucher(env, voucher);
 
         VoucherRefunded {
             funder: voucher.funder.clone(),
             voucher_id: voucher.id,
-            amount: refunded,
             amount: funder_share,
             service_code: voucher.service_code,
         }
