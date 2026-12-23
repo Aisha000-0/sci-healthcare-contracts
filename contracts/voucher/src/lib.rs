@@ -1951,15 +1951,13 @@ impl VoucherEscrow {
 
         let token_client = token::Client::new(env, &config.token);
 
-        let settled_amount = voucher.amount;
-
         // Effects first: a token or provider contract that re-enters from
         // inside a transfer sees a settled voucher and cannot be paid twice.
         // Any error below rolls the whole call back, status included.
         voucher.status = VoucherStatus::Settled;
         write_voucher(env, voucher);
 
-        Self::ensure_escrow_covers(env, &token_client, settled_amount)?;
+        Self::ensure_escrow_covers(env, &token_client, voucher.amount)?;
         Self::send(env, &token_client, &voucher.provider, net)?;
         if let Some(attester) = &voucher.attester {
             if attester_share > 0 {
@@ -1969,10 +1967,10 @@ impl VoucherEscrow {
         if fee_account_share > 0 {
             Self::send(env, &token_client, &config.fee_account, fee_account_share)?;
         }
-        decrease_open_escrow(env, settled_amount)?;
+        decrease_open_escrow(env, voucher.amount)?;
         Self::release_exposure(env, voucher);
 
-        Self::mint_receipt(env, config, voucher, settled_amount)?;
+        Self::mint_receipt(env, config, voucher, voucher.amount)?;
 
         VoucherSettled {
             provider: voucher.provider.clone(),
@@ -1981,14 +1979,9 @@ impl VoucherEscrow {
             fee,
             attester_share,
             service_code: voucher.service_code,
-            amount: settled_amount,
+            amount: voucher.amount,
         }
         .publish(env);
-
-        // The voucher is fully settled: no balance remains.
-        voucher.amount = 0;
-        write_voucher(env, voucher);
-
         Ok(())
     }
 
@@ -2136,23 +2129,20 @@ impl VoucherEscrow {
     /// care that never happened.
     fn pay_back(env: &Env, config: &Config, voucher: &mut Voucher) -> Result<(), VoucherError> {
         let token_client = token::Client::new(env, &config.token);
-        let refunded = voucher.amount;
         voucher.status = VoucherStatus::Refunded;
+        write_voucher(env, voucher);
 
-        Self::ensure_escrow_covers(env, &token_client, refunded)?;
+        Self::ensure_escrow_covers(env, &token_client, voucher.amount)?;
         let co_funder_share = voucher.co_funder_share;
-        let funder_share = refunded - co_funder_share;
+        let funder_share = voucher.amount - co_funder_share;
         Self::send(env, &token_client, &voucher.funder, funder_share)?;
         if let Some(co_funder) = &voucher.co_funder {
             if co_funder_share > 0 {
                 Self::send(env, &token_client, co_funder, co_funder_share)?;
             }
         }
-        decrease_open_escrow(env, refunded)?;
+        decrease_open_escrow(env, voucher.amount)?;
         Self::release_exposure(env, voucher);
-
-        voucher.amount = 0;
-        write_voucher(env, voucher);
 
         VoucherRefunded {
             funder: voucher.funder.clone(),
