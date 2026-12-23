@@ -1,20 +1,36 @@
 [workspace]
 resolver = "2"
 members = [
+    "contracts/common",
+    "contracts/common-upgrade",
     "contracts/registry",
     "contracts/receipt",
     "contracts/voucher",
     "contracts/faucet",
+    "contracts/sponsor",
 ]
 
 [workspace.package]
 version = "0.2.0"
 edition = "2021"
+# The minimum supported Rust version, inherited by every contract so downstream
+# crates can read it from `cargo metadata`. Keep it in step with
+# rust-toolchain.toml, the dev container and the CI `msrv` job; CONTRIBUTING.md
+# has the policy for raising it.
+rust-version = "1.96"
 license = "Apache-2.0"
 repository = "https://github.com/Godgift-care/sci-healthcare-contracts"
 
 [workspace.dependencies]
-soroban-sdk = "27.0.6"
+soroban-sdk = "29.0.1"
+# The path dependencies carry a version so that `cargo deny` does not read
+# them as wildcard requirements (see deny.toml). Keep these in step with
+# workspace.package.version when the workspace version is bumped.
+sci-common = { path = "contracts/common", version = "0.2.0" }
+sci-common-upgrade = { path = "contracts/common-upgrade", version = "0.2.0" }
+sci-registry = { path = "contracts/registry", version = "0.2.0" }
+sci-receipt = { path = "contracts/receipt", version = "0.2.0" }
+sci-voucher = { path = "contracts/voucher", version = "0.2.0" }
 
 [profile.release]
 opt-level = "z"

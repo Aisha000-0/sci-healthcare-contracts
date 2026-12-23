@@ -1,0 +1,35 @@
+# typos configuration for sci-healthcare-contracts.
+# https://github.com/crate-ci/typos
+
+[default.extend-words]
+# Domain-specific identifiers that typos would otherwise flag.
+# Keep this list short: add an entry only when typos produces a false positive,
+# not to suppress a real mistake.
+#
+# soroban-sdk macro-generated identifiers:
+ser = "ser"      # serde derive helper
+wasm = "wasm"    # WebAssembly target / file extension
+
+[files]
+# Non-English documentation is excluded: French (fr), Swahili (sw), Amharic
+# (am), Arabic (ar), Hausa (ha), Igbo (ig), Portuguese (pt), Yoruba (yo).
+# These directories contain intentional foreign-language text that the English
+# spell-checker would incorrectly flag.
+extend-exclude = [
+  "docs/fr/**",
+  "docs/sw/**",
+  "docs/am/**",
+  "docs/ar/**",
+  "docs/ha/**",
+  "docs/ig/**",
+  "docs/pt/**",
+  "docs/yo/**",
+  # Link listings to the translated guides above: the link text itself is
+  # non-English (Igbo, Hausa, ...), same reason as the directories above.
+  "docs/SUMMARY.md",
+  "docs/README.md",
+  # Fixtures pin real Stellar contract/account addresses (base32, A-Z2-7):
+  # random substrings of them ("ND", ...) read as English typos.
+  "contracts/*/test_snapshots/**",
+  "deployments/**",
+]

@@ -1,5 +1,15 @@
 target/
+node_modules/
+dist/
 *.wasm
+lcov.info
 .env
+# Written by scripts/deploy.sh and scripts/e2e-local.sh against a local node;
+# deployments/testnet.env is the one that is committed.
+deployments/local.env
 .stellar/
 .DS_Store
+# Output and lockfile of scripts/build-docs-site.sh (the Gemfile constrains
+# versions; CI resolves them on its own platform).
+_site/
+scripts/docs-site/Gemfile.lock

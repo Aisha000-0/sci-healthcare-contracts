@@ -15,57 +15,317 @@ env:
 jobs:
   fmt:
     name: fmt
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
   clippy:
     name: clippy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --all-targets --all-features -- -D warnings
 
   test:
     name: test
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Run tests with nextest
+        run: cargo nextest run --all
+      # soroban-sdk rewrites contracts/*/test_snapshots/ on every test run. A
+      # snapshot the run changed, or wrote for the first time, means the
+      # committed snapshots no longer describe what the tests check.
+      - name: Fail on stale test snapshots
+        run: |
+          stale="$(git status --porcelain --untracked-files=all -- 'contracts/*/test_snapshots/*')"
+          if [ -n "$stale" ]; then
+            echo "::error::test snapshots are stale: run \`cargo nextest run --all\` and commit contracts/*/test_snapshots"
+            echo "$stale"
+            git --no-pager diff --stat -- 'contracts/*/test_snapshots/*'
+            exit 1
+          fi
+      # Nextest does not run doctests; keep them on cargo test --doc.
+      - name: Run doctests
+        run: cargo test --doc --all
+
+  msrv:
+    name: msrv
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Builds with exactly the `rust-version` the workspace declares, so a
+      # dependency or a language feature that needs a newer compiler fails here
+      # instead of in a downstream crate. Keep the toolchain in step with
+      # `rust-version` in Cargo.toml and rust-toolchain.toml; the step below
+      # fails if the two have drifted apart.
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+        with:
+          toolchain: '1.96.0'
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Check the declared MSRV matches this toolchain
+        run: |
+          declared="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].rust_version')"
+          actual="$(rustc --version | cut -d' ' -f2)"
+          echo "Cargo.toml declares rust-version $declared; this job runs $actual"
+          case "$actual" in
+            "$declared".*) ;;
+            *)
+              echo "::error::the msrv job runs $actual but Cargo.toml declares rust-version $declared; update the job with the workspace version"
+              exit 1
+              ;;
+          esac
+      - name: Build with the minimum supported Rust version
+        run: cargo build --workspace --all-targets --locked
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      # Test files are excluded: the number that matters is how much of the
+      # contract code the tests reach, not how much of the test code runs.
+      #
+      # The thresholds sit just under today's numbers (98.14% of lines,
+      # 95.99% of regions over the contract sources), so CI fails when
+      # coverage drops but does not block a pull request that adds covered
+      # code. Raise them in the same pull request that adds the tests.
+      - name: Export the coverage report
+        run: |
+          cargo llvm-cov --all \
+            --ignore-filename-regex '/(tests?/.*|src/test\.rs)$' \
+            --lcov --output-path lcov.info
+      - name: Measure coverage
+        run: |
+          cargo llvm-cov --all \
+            --summary-only \
+            --ignore-filename-regex '/(tests?/.*|src/test\.rs)$' \
+            --fail-under-lines 98 \
+            --fail-under-regions 95
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: coverage-lcov
+          path: lcov.info
+
+  deny:
+    name: dependency audit
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # cargo deny needs cargo metadata, so the pinned toolchain has to be in
+      # place first: the dependency graph requires rustc 1.91 or newer.
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-deny@0.20.2
+      # Advisories (RustSec), licences, bans and sources. deny.toml holds the
+      # policy and the reason for every exception.
+      - name: Audit dependencies
+        run: cargo deny check
+
+  unused-deps:
+    name: unused-deps
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --all
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete@0.7.0
+      - run: cargo machete
 
   build-wasm:
     name: build-wasm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
         with:
           targets: wasm32v1-none
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --target wasm32v1-none --release
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # The same build the release and the deployment use, so the artefact
+      # here is the artefact that gets released.
+      - name: Install wasm-opt
+        run: |
+          curl -sSL "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz" \
+            | tar xz
+          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/build-wasm.sh dist
       - name: Report contract sizes
-        run: ls -lh target/wasm32v1-none/release/*.wasm
-      - uses: actions/upload-artifact@v4
+        run: |
+          ls -lh dist
+          cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: contracts-wasm
-          path: target/wasm32v1-none/release/*.wasm
+          path: |
+            dist/*.wasm
+            dist/SHA256SUMS
+
+  deploy-script:
+    name: deploy script
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Network-free: fake `stellar` and `build-wasm.sh` commands on PATH.
+      - run: ./scripts/test-deploy.sh
+
+  lint-scripts:
+    name: lint scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install shellcheck and shfmt
+        run: |
+          sudo apt-get install -y shellcheck
+          curl -sSfL https://github.com/mvdan/sh/releases/download/v3.9.0/shfmt_v3.9.0_linux_amd64 \
+            -o /usr/local/bin/shfmt
+          chmod +x /usr/local/bin/shfmt
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - name: shfmt
+        run: shfmt -d -i 2 scripts/*.sh
+
+  reproducible-build:
+    name: reproducible build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+        with:
+          targets: wasm32v1-none
+      # No cache for reproducible build - we need completely isolated builds
+      - name: Install wasm-opt
+        run: |
+          curl -sSL "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz" \
+            | tar xz
+          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      - name: Reproducible build
+        run: |
+          set -e
+          # Install wasm-opt
+          curl -sSL "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz" \
+            | tar xz
+          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+
+          # First build
+          mkdir -p /tmp/build1
+          cp -r . /tmp/build1/src
+          mkdir -p /tmp/cargo-home-1
+          cd /tmp/build1/src && CARGO_HOME=/tmp/cargo-home-1 ./scripts/build-wasm.sh
+          echo "First build output:"
+          ls -la /tmp/build1/src/dist/
+          mkdir -p dist1
+          cp -v /tmp/build1/src/dist/* dist1/
+          echo "dist1 contents:"
+          ls -la dist1/
+
+          # Second build
+          mkdir -p /tmp/build2
+          cp -r . /tmp/build2/src
+          mkdir -p /tmp/cargo-home-2
+          cd /tmp/build2/src && CARGO_HOME=/tmp/cargo-home-2 ./scripts/build-wasm.sh
+          echo "Second build output:"
+          ls -la /tmp/build2/src/dist/
+          mkdir -p dist2
+          cp -v /tmp/build2/src/dist/* dist2/
+          echo "dist2 contents:"
+          ls -la dist2/
+
+          # Compare checksums
+          echo "dist1 contents:"
+          ls -la dist1/
+          echo "dist2 contents:"
+          ls -la dist2/
+          if ! diff dist1/SHA256SUMS dist2/SHA256SUMS; then
+            echo "::error::Builds are not reproducible - checksums differ"
+            echo "First build:"
+            cat dist1/SHA256SUMS
+            echo "Second build:"
+            cat dist2/SHA256SUMS
+            exit 1
+          fi
+          echo "Builds are reproducible - checksums match"
+
+  doc:
+    name: doc
+    runs-on: ubuntu-26.04
+    # The deploy step pushes the built rustdoc to the gh-pages branch. The
+    # repository's default token is read-only, so without this the push is
+    # refused with a 403 and every push to main fails.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build docs
+        run: cargo doc --no-deps --workspace --document-private-items
+      - name: Deploy docs
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./target/doc
+
+  example-typecheck:
+    name: example-typecheck
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: examples
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: examples/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  typos:
+    name: typos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+        with:
+          config: .typos.toml
 
   bot:
     name: auto-merge bot tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22'
-      - run: node --test .github/scripts/automerge.test.cjs
+      - run: node --test .github/scripts/automerge.test.cjs .github/scripts/security-scan.test.cjs .github/scripts/changelog-check.test.cjs .github/scripts/i18n-check.test.cjs .github/scripts/pin-check.test.cjs
+      - name: Check translation links
+        run: node .github/scripts/i18n-check.cjs docs
