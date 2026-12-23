@@ -1,0 +1,23 @@
+name: snapshot-gen
+
+on:
+  push:
+    branches: [feat/voucher-partial-redemption]
+
+jobs:
+  gen:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@3cfd829add0beb9cf7406e52147d74ad3db19d01 # 1.96.0
+        with:
+          toolchain: '1.96.0'
+      - run: cargo test -p sci-voucher --lib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snapshots
+          path: |
+            contracts/voucher/test_snapshots/test/every_redemption_alias_releases_funds.1.json
+            contracts/voucher/test_snapshots/test/partial_redemption_pays_instalments_and_tracks_remaining.1.json
+            contracts/voucher/test_snapshots/test/partial_redemption_with_zero_fee_pays_provider_in_full.1.json
+            contracts/voucher/test_snapshots/test/redemption_rejects_invalid_requests.1.json
