@@ -28,7 +28,7 @@ jobs:
 
       # Offline mode makes relative links a deterministic pull-request gate.
       - name: Check relative links
-        uses: lycheeverse/lychee-action@1d97d84f0bc547f7b25f4c2170d87d810dc2fb2c # v2.4.0
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: --offline --no-progress './README.md' './docs/**/*.md' './docs/**/*.mdx'
           fail: true
@@ -36,7 +36,7 @@ jobs:
       # Network links are retried and remain informational: a transient outage
       # should be visible in the summary without blocking a documentation PR.
       - name: Check external links
-        uses: lycheeverse/lychee-action@1d97d84f0bc547f7b25f4c2170d87d810dc2fb2c # v2.4.0
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         continue-on-error: true
         with:
           args: --no-progress --verbose --max-retries 3 --retry-wait-time 2 './README.md' './docs/**/*.md' './docs/**/*.mdx'
