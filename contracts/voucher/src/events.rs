@@ -69,6 +69,18 @@ pub struct VoucherSettled {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VoucherRedeemed {
+    #[topic]
+    pub provider: Address,
+    pub voucher_id: u64,
+    pub amount: i128,
+    pub net: i128,
+    pub fee: i128,
+    pub remaining: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VoucherRefunded {
     #[topic]
     pub funder: Address,

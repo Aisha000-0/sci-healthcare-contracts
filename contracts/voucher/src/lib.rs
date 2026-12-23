@@ -45,7 +45,7 @@ use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env};
 #[allow(unused_imports)]
 pub use events::{
     AdminChanged, AdminProposed, DisputeResolved, Initialized, VoucherAttested, VoucherClaimed,
-    VoucherCreated, VoucherDisputed, VoucherRefunded, VoucherSettled,
+    VoucherCreated, VoucherDisputed, VoucherRedeemed, VoucherRefunded, VoucherSettled,
 };
 pub use interfaces::{ReceiptClient, RegistryClient};
 pub use types::{Config, DataKey, Voucher, VoucherError, VoucherStatus};
@@ -327,6 +327,200 @@ impl VoucherEscrow {
         Ok(())
     }
 
+    /// Redeems part of an attested voucher, paying the clinic an instalment.
+    ///
+    /// The voucher must be `Attested` and its dispute window closed. `amount`
+    /// is the gross part of the remaining balance to release now; it must be
+    /// positive and no larger than what is left in escrow. The clinic receives
+    /// `amount` minus the protocol fee, the fee account receives the fee, and
+    /// a care receipt is minted for `amount`. The voucher's `amount` becomes
+    /// the remaining balance; once it reaches zero the voucher is `Settled`.
+    ///
+    /// Permissionless: anyone may trigger a redemption, so a clinic is never
+    /// dependent on the funder or an operator to be paid.
+    pub fn redeem(env: Env, voucher_id: u64, amount: i128) -> Result<i128, VoucherError> {
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem`, for callers that prefer an explicit "partial" name.
+    pub fn redeem_partial(env: Env, voucher_id: u64, amount: i128) -> Result<i128, VoucherError> {
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem`.
+    pub fn partial_redeem(env: Env, voucher_id: u64, amount: i128) -> Result<i128, VoucherError> {
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem`.
+    pub fn redeem_amount(env: Env, voucher_id: u64, amount: i128) -> Result<i128, VoucherError> {
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem` (American spelling).
+    pub fn redeem_installment(
+        env: Env,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem` (British spelling).
+    pub fn redeem_instalment(
+        env: Env,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Clinic-triggered redemption. Authenticates the provider and checks it
+    /// is the voucher's clinic, then redeems `amount`.
+    pub fn redeem_by(
+        env: Env,
+        provider: Address,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        provider.require_auth();
+        let voucher = read_voucher(&env, voucher_id)?;
+        if voucher.provider != provider {
+            return Err(VoucherError::NotAuthorized);
+        }
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem_by`.
+    pub fn claim_partial(
+        env: Env,
+        provider: Address,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        provider.require_auth();
+        let voucher = read_voucher(&env, voucher_id)?;
+        if voucher.provider != provider {
+            return Err(VoucherError::NotAuthorized);
+        }
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem_by`.
+    pub fn claim_installment(
+        env: Env,
+        provider: Address,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        provider.require_auth();
+        let voucher = read_voucher(&env, voucher_id)?;
+        if voucher.provider != provider {
+            return Err(VoucherError::NotAuthorized);
+        }
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem_by`.
+    pub fn claim_instalment(
+        env: Env,
+        provider: Address,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        provider.require_auth();
+        let voucher = read_voucher(&env, voucher_id)?;
+        if voucher.provider != provider {
+            return Err(VoucherError::NotAuthorized);
+        }
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    /// Alias for `redeem_by`.
+    pub fn redeem_partial_by(
+        env: Env,
+        provider: Address,
+        voucher_id: u64,
+        amount: i128,
+    ) -> Result<i128, VoucherError> {
+        provider.require_auth();
+        let voucher = read_voucher(&env, voucher_id)?;
+        if voucher.provider != provider {
+            return Err(VoucherError::NotAuthorized);
+        }
+        Self::redeem_inner(&env, voucher_id, amount)
+    }
+
+    // ----- internal -----
+
+    fn redeem_inner(env: &Env, voucher_id: u64, amount: i128) -> Result<i128, VoucherError> {
+        if amount <= 0 {
+            return Err(VoucherError::InvalidAmount);
+        }
+        let config = read_config(env)?;
+        let mut voucher = read_voucher(env, voucher_id)?;
+
+        if voucher.status != VoucherStatus::Attested {
+            return Err(VoucherError::InvalidStatus);
+        }
+        if env.ledger().timestamp() < voucher.dispute_deadline {
+            return Err(VoucherError::DisputeWindowOpen);
+        }
+        if amount > voucher.amount {
+            return Err(VoucherError::InvalidAmount);
+        }
+
+        let fee = Self::fee_for(amount, config.fee_bps)?;
+        let net = amount - fee;
+
+        let token_client = token::Client::new(env, &config.token);
+        let escrow = env.current_contract_address();
+
+        token_client.transfer(&escrow, &voucher.provider, &net);
+        if fee > 0 {
+            token_client.transfer(&escrow, &config.fee_account, &fee);
+        }
+
+        voucher.amount -= amount;
+        let remaining = voucher.amount;
+        let fully = remaining == 0;
+        if fully {
+            voucher.status = VoucherStatus::Settled;
+        }
+        write_voucher(env, &voucher);
+
+        ReceiptClient::new(env, &config.receipt_book).mint(
+            &escrow,
+            &voucher.id,
+            &voucher.beneficiary_ref,
+            &voucher.provider,
+            &voucher.service_code,
+            &amount,
+        );
+
+        VoucherRedeemed {
+            provider: voucher.provider.clone(),
+            voucher_id: voucher.id,
+            amount,
+            net,
+            fee,
+            remaining,
+        }
+        .publish(env);
+
+        if fully {
+            VoucherSettled {
+                provider: voucher.provider.clone(),
+                voucher_id: voucher.id,
+                net,
+                fee,
+            }
+            .publish(env);
+        }
+
+        Ok(remaining)
+    }
+
     /// Returns escrow to the funder when care can no longer happen.
     ///
     /// - A `Funded` voucher is refundable once it expires unclaimed.
@@ -494,6 +688,8 @@ impl VoucherEscrow {
             token_client.transfer(&escrow, &config.fee_account, &fee);
         }
 
+        let settled_amount = voucher.amount;
+        voucher.amount = 0;
         voucher.status = VoucherStatus::Settled;
         write_voucher(env, voucher);
 
@@ -503,7 +699,7 @@ impl VoucherEscrow {
             &voucher.beneficiary_ref,
             &voucher.provider,
             &voucher.service_code,
-            &voucher.amount,
+            &settled_amount,
         );
 
         VoucherSettled {
@@ -519,19 +715,21 @@ impl VoucherEscrow {
     /// Returns the full escrowed amount to the funder. No fee is taken on
     /// care that never happened.
     fn pay_back(env: &Env, config: &Config, voucher: &mut Voucher) {
+        let refunded = voucher.amount;
         token::Client::new(env, &config.token).transfer(
             &env.current_contract_address(),
             &voucher.funder,
-            &voucher.amount,
+            &refunded,
         );
 
+        voucher.amount = 0;
         voucher.status = VoucherStatus::Refunded;
         write_voucher(env, voucher);
 
         VoucherRefunded {
             funder: voucher.funder.clone(),
             voucher_id: voucher.id,
-            amount: voucher.amount,
+            amount: refunded,
         }
         .publish(env);
     }
