@@ -71,11 +71,12 @@ use storage::{
     bump_next_id, decrease_open_escrow, extend_instance, has_config, increase_open_escrow,
     peek_next_id, read_attestation_cap, read_attestations, read_config, read_dispute_bond,
     read_dispute_bond_bps, read_dispute_window_bounds, read_escrow_cap, read_exposure,
-    read_open_escrow, read_options, read_pending_max_amount, read_presence_threshold, read_voucher,
-    read_voucher_without_extend, remove_dispute_bond, write_attestation_cap, write_attestations,
-    write_config, write_dispute_bond, write_dispute_bond_bps, write_dispute_window_bounds,
-    write_escrow_cap, write_exposure, write_options, write_pending_max_amount,
-    write_presence_threshold, write_voucher,
+    read_open_escrow, read_options, read_pending_max_amount, read_presence_threshold,
+    read_redeemed, read_voucher, read_voucher_without_extend, remove_dispute_bond,
+    write_attestation_cap, write_attestations, write_config, write_dispute_bond,
+    write_dispute_bond_bps, write_dispute_window_bounds, write_escrow_cap, write_exposure,
+    write_options, write_pending_max_amount, write_presence_threshold, write_redeemed,
+    write_voucher,
 };
 
 const BPS_DENOMINATOR: i128 = 10_000;
@@ -610,6 +611,9 @@ impl VoucherEscrow {
 
         let fee = Self::fee_for(amount, config.fee_bps)?;
         let net = amount - fee;
+        let total_redeemed = read_redeemed(env, voucher_id)
+            .checked_add(amount)
+            .ok_or(VoucherError::MathOverflow)?;
 
         let token_client = token::Client::new(env, &config.token);
 
@@ -625,9 +629,15 @@ impl VoucherEscrow {
         if fully {
             voucher.status = VoucherStatus::Settled;
         }
+        write_redeemed(env, voucher_id, total_redeemed);
         write_voucher(env, &mut voucher);
 
-        Self::mint_receipt(env, &config, &voucher, amount)?;
+        // The receipt book keeps one receipt per voucher, so the single
+        // receipt is minted when the last instalment settles the voucher,
+        // and it records the whole amount paid across the instalments.
+        if fully {
+            Self::mint_receipt(env, &config, &voucher, total_redeemed)?;
+        }
 
         // Keep the running escrow total and the clinic's exposure in step
         // with the instalment that just left escrow.
@@ -658,14 +668,16 @@ impl VoucherEscrow {
         .publish(env);
 
         if fully {
+            let total_fee = Self::fee_for(total_redeemed, config.fee_bps)?;
+            let total_net = total_redeemed - total_fee;
             VoucherSettled {
                 provider: voucher.provider.clone(),
                 voucher_id: voucher.id,
-                net,
-                fee,
+                net: total_net,
+                fee: total_fee,
                 attester_share: 0,
                 service_code: voucher.service_code,
-                amount,
+                amount: total_redeemed,
             }
             .publish(env);
         }

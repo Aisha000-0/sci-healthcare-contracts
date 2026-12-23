@@ -6454,7 +6454,7 @@ fn partial_redemption_pays_instalments_and_tracks_remaining() {
     assert_eq!(f.voucher.get_voucher(&id).status, VoucherStatus::Attested);
     assert_eq!(f.token.balance(&f.provider), first - fee_first);
     assert_eq!(f.token.balance(&f.fee_account), fee_first);
-    assert_eq!(f.receipts.count_for(&patient(&f.env)), 1);
+    assert_eq!(f.receipts.count_for(&patient(&f.env)), 0);
     assert_escrow(&f, remaining);
 
     let second = remaining;
@@ -6469,7 +6469,8 @@ fn partial_redemption_pays_instalments_and_tracks_remaining() {
         CONSULT_PRICE - fee_first - fee_second
     );
     assert_eq!(f.token.balance(&f.fee_account), fee_first + fee_second);
-    assert_eq!(f.receipts.count_for(&patient(&f.env)), 2);
+    assert_eq!(f.receipts.count_for(&patient(&f.env)), 1);
+    assert_eq!(f.receipts.get_receipt(&id).amount, CONSULT_PRICE);
     assert_escrow(&f, 0);
 }
 

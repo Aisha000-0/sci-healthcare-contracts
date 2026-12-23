@@ -600,6 +600,20 @@ pub(crate) fn remove_dispute_bond(env: &Env, id: u64) {
     env.storage().persistent().remove(&DataKey::DisputeBond(id));
 }
 
+/// Gross amount already released by partial redemptions of a voucher.
+pub(crate) fn read_redeemed(env: &Env, id: u64) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Redeemed(id))
+        .unwrap_or(0)
+}
+
+pub(crate) fn write_redeemed(env: &Env, id: u64, amount: i128) {
+    let key = DataKey::Redeemed(id);
+    env.storage().persistent().set(&key, &amount);
+    common::extend_persistent(env, &key);
+}
+
 /// The value above which a voucher must carry a presence commitment; 0 when
 /// there is no protocol-level requirement.
 pub(crate) fn read_presence_threshold(env: &Env) -> i128 {

@@ -166,6 +166,8 @@ pub enum DataKey {
     DisputeBondBps,
     /// Bond held for a voucher's open dispute. Absent when none was posted.
     DisputeBond(u64),
+    /// Gross amount already released by partial redemptions of a voucher.
+    Redeemed(u64),
 }
 
 /// A clinic's open vouchers: every voucher funded to it that has not yet
