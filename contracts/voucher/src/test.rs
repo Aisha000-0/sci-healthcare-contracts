@@ -6437,3 +6437,162 @@ fn settlement_pays_the_clinic_the_combined_amount() {
     assert_eq!(f.token.balance(&f.provider), provider_before + net);
     assert_escrow(&f, 0);
 }
+
+// ----- partial redemption -----
+
+#[test]
+fn partial_redemption_pays_instalments_and_tracks_remaining() {
+    let f = setup();
+    let id = attested(&f);
+
+    let first = 10_000_000i128;
+    let fee_first = first * FEE_BPS as i128 / 10_000;
+    let remaining = f.voucher.redeem(&id, &first);
+
+    assert_eq!(remaining, CONSULT_PRICE - first);
+    assert_eq!(f.voucher.get_voucher(&id).amount, remaining);
+    assert_eq!(f.voucher.get_voucher(&id).status, VoucherStatus::Attested);
+    assert_eq!(f.token.balance(&f.provider), first - fee_first);
+    assert_eq!(f.token.balance(&f.fee_account), fee_first);
+    assert_eq!(f.receipts.count_for(&patient(&f.env)), 1);
+    assert_escrow(&f, remaining);
+
+    let second = remaining;
+    let fee_second = second * FEE_BPS as i128 / 10_000;
+    let left = f.voucher.redeem(&id, &second);
+
+    assert_eq!(left, 0);
+    assert_eq!(f.voucher.get_voucher(&id).amount, 0);
+    assert_eq!(f.voucher.get_voucher(&id).status, VoucherStatus::Settled);
+    assert_eq!(
+        f.token.balance(&f.provider),
+        CONSULT_PRICE - fee_first - fee_second
+    );
+    assert_eq!(f.token.balance(&f.fee_account), fee_first + fee_second);
+    assert_eq!(f.receipts.count_for(&patient(&f.env)), 2);
+    assert_escrow(&f, 0);
+}
+
+#[test]
+fn partial_redemption_with_zero_fee_pays_provider_in_full() {
+    let f = setup_with(0, 0);
+    let id = attested(&f);
+
+    let amount = 10_000_000i128;
+    let remaining = f.voucher.redeem(&id, &amount);
+
+    assert_eq!(remaining, CONSULT_PRICE - amount);
+    assert_eq!(f.token.balance(&f.provider), amount);
+    assert_eq!(f.token.balance(&f.fee_account), 0);
+}
+
+#[test]
+fn every_redemption_alias_releases_funds() {
+    let f = setup();
+    let amount = 1_000_000i128;
+    let expected = CONSULT_PRICE - amount;
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.redeem_partial(&id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.partial_redeem(&id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.redeem_amount(&id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.redeem_installment(&id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.redeem_instalment(&id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.redeem_by(&f.provider, &id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(f.voucher.claim_partial(&f.provider, &id, &amount), expected);
+
+    let id = attested(&f);
+    assert_eq!(
+        f.voucher.claim_installment(&f.provider, &id, &amount),
+        expected
+    );
+
+    let id = attested(&f);
+    assert_eq!(
+        f.voucher.claim_instalment(&f.provider, &id, &amount),
+        expected
+    );
+
+    let id = attested(&f);
+    assert_eq!(
+        f.voucher.redeem_partial_by(&f.provider, &id, &amount),
+        expected
+    );
+}
+
+#[test]
+fn redemption_rejects_invalid_requests() {
+    let f = setup();
+
+    // A funded voucher is not attested.
+    let funded = fund(&f);
+    assert_eq!(
+        f.voucher.try_redeem(&funded, &1_000_000i128),
+        Err(Ok(VoucherError::InvalidStatus))
+    );
+
+    // The dispute window must be closed.
+    let open = claimed(&f);
+    f.voucher.attest(&f.attester, &open);
+    assert_eq!(
+        f.voucher.try_redeem(&open, &1_000_000i128),
+        Err(Ok(VoucherError::DisputeWindowOpen))
+    );
+
+    let id = attested(&f);
+    assert_eq!(
+        f.voucher.try_redeem(&id, &0i128),
+        Err(Ok(VoucherError::InvalidAmount))
+    );
+    assert_eq!(
+        f.voucher.try_redeem(&id, &-1i128),
+        Err(Ok(VoucherError::InvalidAmount))
+    );
+    assert_eq!(
+        f.voucher.try_redeem(&id, &(CONSULT_PRICE + 1)),
+        Err(Ok(VoucherError::InvalidAmount))
+    );
+
+    // A partial redemption lowers the ceiling for the next one.
+    f.voucher.redeem(&id, &20_000_000i128);
+    assert_eq!(
+        f.voucher.try_redeem(&id, &20_000_000i128),
+        Err(Ok(VoucherError::InvalidAmount))
+    );
+
+    // Only the voucher's own clinic may use the authenticated variants.
+    let stranger = Address::generate(&f.env);
+    let id = attested(&f);
+    assert_eq!(
+        f.voucher.try_redeem_by(&stranger, &id, &1i128),
+        Err(Ok(VoucherError::NotAuthorized))
+    );
+    assert_eq!(
+        f.voucher.try_claim_partial(&stranger, &id, &1i128),
+        Err(Ok(VoucherError::NotAuthorized))
+    );
+    assert_eq!(
+        f.voucher.try_claim_installment(&stranger, &id, &1i128),
+        Err(Ok(VoucherError::NotAuthorized))
+    );
+    assert_eq!(
+        f.voucher.try_claim_instalment(&stranger, &id, &1i128),
+        Err(Ok(VoucherError::NotAuthorized))
+    );
+    assert_eq!(
+        f.voucher.try_redeem_partial_by(&stranger, &id, &1i128),
+        Err(Ok(VoucherError::NotAuthorized))
+    );
+}
