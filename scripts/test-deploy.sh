@@ -38,11 +38,19 @@ EOF
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) usage; exit 0 ;;
-    -*) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
-    *) printf 'error: unexpected argument %s\n' "$1" >&2; exit 2 ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  -*)
+    printf 'error: unknown option %s\n' "$1" >&2
+    exit 2
+    ;;
+  *)
+    printf 'error: unexpected argument %s\n' "$1" >&2
+    exit 2
+    ;;
   esac
-  shift
 done
 
 TMP="$(mktemp -d)"

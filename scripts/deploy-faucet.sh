@@ -37,13 +37,21 @@ NETWORK=""
 DRY_RUN=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) usage; exit 0 ;;
-    --network) NETWORK="${2:?--network requires an argument}"; shift ;;
-    --dry-run) DRY_RUN=1 ;;
-    -*) die "unknown option: $1" ;;
-    *)
-      if [ -z "$NETWORK" ]; then NETWORK="$1"; else die "unexpected argument: $1"; fi
-      shift; continue ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  --network)
+    NETWORK="${2:?--network requires an argument}"
+    shift
+    ;;
+  --dry-run) DRY_RUN=1 ;;
+  -*) die "unknown option: $1" ;;
+  *)
+    if [ -z "$NETWORK" ]; then NETWORK="$1"; else die "unexpected argument: $1"; fi
+    shift
+    continue
+    ;;
   esac
   shift
 done
@@ -55,15 +63,17 @@ fi
 
 ADMIN="${ADMIN:-sci-admin}"
 ISSUER="${ISSUER:-sci-issuer}"
-DRIP="${DRIP:-500000000}"          # 50 USDC at 7 decimals
-COOLDOWN="${COOLDOWN:-86400}"      # once a day per address
+DRIP="${DRIP:-500000000}"            # 50 USDC at 7 decimals
+COOLDOWN="${COOLDOWN:-86400}"        # once a day per address
 DAILY_CAP="${DAILY_CAP:-2500000000}" # 250 USDC per day across all addresses
-LIFETIME_CAP="${LIFETIME_CAP:-0}"   # 0 = unlimited; otherwise per address, ever
+LIFETIME_CAP="${LIFETIME_CAP:-0}"    # 0 = unlimited; otherwise per address, ever
 
 ENV_FILE="$ROOT/deployments/$NETWORK.env"
 [ -f "$ENV_FILE" ] || die "No deployment found at $ENV_FILE. Run deploy.sh first."
+set -a
 # shellcheck disable=SC1090
-set -a; source "$ENV_FILE"; set +a
+source "$ENV_FILE"
+set +a
 
 ADMIN_ADDR="$(stellar keys address "$ADMIN")"
 
@@ -109,8 +119,8 @@ run stellar contract invoke --id "$USDC_CONTRACT_ID" --source-account "$ISSUER" 
   -- set_admin --new_admin "$FAUCET_ID"
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  grep -v '^FAUCET_CONTRACT_ID=' "$ENV_FILE" > "$ENV_FILE.tmp"
-  echo "FAUCET_CONTRACT_ID=$FAUCET_ID" >> "$ENV_FILE.tmp"
+  grep -v '^FAUCET_CONTRACT_ID=' "$ENV_FILE" >"$ENV_FILE.tmp"
+  echo "FAUCET_CONTRACT_ID=$FAUCET_ID" >>"$ENV_FILE.tmp"
   mv "$ENV_FILE.tmp" "$ENV_FILE"
 fi
 

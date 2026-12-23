@@ -31,14 +31,30 @@
 
 set -euo pipefail
 
-[ $# -eq 3 ] || { printf 'usage: %s <network> <clinics> <vouchers>\n' "$0" >&2; exit 2; }
+[ $# -eq 3 ] || {
+  printf 'usage: %s <network> <clinics> <vouchers>\n' "$0" >&2
+  exit 2
+}
 NETWORK="$1"
 CLINICS="$2"
 VOUCHERS="$3"
-case "$CLINICS$VOUCHERS" in *[!0-9]*|'') printf 'error: counts must be whole numbers\n' >&2; exit 2 ;; esac
-[ "$CLINICS" -ge 1 ] && [ "$CLINICS" -le 99 ] || { printf 'error: clinics must be 1-99\n' >&2; exit 2; }
-[ "$VOUCHERS" -ge 0 ] || { printf 'error: vouchers must be 0 or more\n' >&2; exit 2; }
-[ "$NETWORK" != "mainnet" ] || { printf 'error: seed-large.sh never runs against mainnet\n' >&2; exit 2; }
+case "$CLINICS$VOUCHERS" in *[!0-9]* | '')
+  printf 'error: counts must be whole numbers\n' >&2
+  exit 2
+  ;;
+esac
+[ "$CLINICS" -ge 1 ] && [ "$CLINICS" -le 99 ] || {
+  printf 'error: clinics must be 1-99\n' >&2
+  exit 2
+}
+[ "$VOUCHERS" -ge 0 ] || {
+  printf 'error: vouchers must be 0 or more\n' >&2
+  exit 2
+}
+[ "$NETWORK" != "mainnet" ] || {
+  printf 'error: seed-large.sh never runs against mainnet\n' >&2
+  exit 2
+}
 
 ADMIN="${ADMIN:-sci-admin}"
 ISSUER="${ISSUER:-sci-issuer}"
@@ -49,14 +65,23 @@ MAX_WAIT="${MAX_WAIT:-300}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/deployments/$NETWORK.env"
-[ -f "$ENV_FILE" ] || { echo "No deployment found at $ENV_FILE. Run deploy.sh first."; exit 1; }
+[ -f "$ENV_FILE" ] || {
+  echo "No deployment found at $ENV_FILE. Run deploy.sh first."
+  exit 1
+}
+set -a
 # shellcheck disable=SC1090
-set -a; source "$ENV_FILE"; set +a
-command -v jq >/dev/null || { echo "jq is required"; exit 1; }
+source "$ENV_FILE"
+set +a
+command -v jq >/dev/null || {
+  echo "jq is required"
+  exit 1
+}
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 inv() { # <contract-id> <source-identity> -- <function> [args...]
-  local id="$1" src="$2"; shift 2
+  local id="$1" src="$2"
+  shift 2
   stellar contract invoke --quiet --id "$id" --source-account "$src" --network "$NETWORK" "$@"
 }
 
@@ -96,8 +121,8 @@ for n in $(seq 1 "$CLINICS"); do
   addr="$(ensure_identity "$id")"
   CLINIC_ADDRS+=("$addr")
   trust_usdc "$id"
-  country="${COUNTRIES[$(( (n - 1) % ${#COUNTRIES[@]} ))]}"
-  name="${NAMES[$(( (n - 1) % ${#NAMES[@]} ))]} $n"
+  country="${COUNTRIES[$(((n - 1) % ${#COUNTRIES[@]}))]}"
+  name="${NAMES[$(((n - 1) % ${#NAMES[@]}))]} $n"
 
   if inv "$REGISTRY_CONTRACT_ID" "$ADMIN" --send=no -- get_provider --provider_addr "$addr" >/dev/null 2>&1; then
     printf '  %-22s %s already registered\n' "$id" "$country"
@@ -122,7 +147,7 @@ printf '  %s\n' "$ATTESTER"
 # Funders: one per ten vouchers. Each is funded from the faucet when there is
 # one (the issuer can no longer mint once deploy-faucet.sh has run), else
 # minted by the issuer.
-FUNDERS=$(( (VOUCHERS + 9) / 10 ))
+FUNDERS=$(((VOUCHERS + 9) / 10))
 [ "$FUNDERS" -ge 1 ] || FUNDERS=1
 say "Funders: $FUNDERS"
 FUNDER_IDS=()
@@ -132,8 +157,8 @@ for n in $(seq 1 "$FUNDERS"); do
   FUNDER_IDS+=("$id")
   trust_usdc "$id"
   if [ -n "${FAUCET_CONTRACT_ID:-}" ]; then
-    inv "$FAUCET_CONTRACT_ID" "$id" -- drip --to "$addr" >/dev/null 2>&1 \
-      || printf '  %s: faucet cooldown, using its existing balance\n' "$id"
+    inv "$FAUCET_CONTRACT_ID" "$id" -- drip --to "$addr" >/dev/null 2>&1 ||
+      printf '  %s: faucet cooldown, using its existing balance\n' "$id"
   else
     inv "$USDC_CONTRACT_ID" "$ISSUER" -- mint --to "$addr" --amount $((10 * PRICE)) >/dev/null
   fi
@@ -148,28 +173,31 @@ now() { date +%s; }
 
 say "Vouchers: $VOUCHERS"
 for v in $(seq 1 "$VOUCHERS"); do
-  state="${STATES[$(( (v - 1) % ${#STATES[@]} ))]}"
-  funder_id="${FUNDER_IDS[$(( (v - 1) / 10 ))]}"
+  state="${STATES[$(((v - 1) % ${#STATES[@]}))]}"
+  funder_id="${FUNDER_IDS[$(((v - 1) / 10))]}"
   funder="$(stellar keys address "$funder_id")"
-  c=$(( (v - 1) % CLINICS ))
+  c=$(((v - 1) % CLINICS))
   clinic_id="$PREFIX-clinic-$((c + 1))"
   clinic="${CLINIC_ADDRS[$c]}"
   bref="$(printf '%s-patient-%s' "$PREFIX" "$v" | sha256sum | cut -d' ' -f1)"
-  if [ "$state" = Refunded ]; then expiry=$(( $(now) + SHORT_EXPIRY )); else expiry=$(( $(now) + 30*24*60*60 )); fi
+  if [ "$state" = Refunded ]; then expiry=$(($(now) + SHORT_EXPIRY)); else expiry=$(($(now) + 30 * 24 * 60 * 60)); fi
 
   vid="$(inv "$VOUCHER_CONTRACT_ID" "$funder_id" -- create_voucher --funder "$funder" \
     --beneficiary_ref "$bref" --provider "$clinic" --service_code "$CODE" \
     --amount "$PRICE" --expires_at "$expiry" | tr -d '"')"
 
   case "$state" in
-    Claimed|Attested|Settled|Disputed)
-      inv "$VOUCHER_CONTRACT_ID" "$clinic_id" -- claim --provider "$clinic" --voucher_id "$vid" >/dev/null ;;
+  Claimed | Attested | Settled | Disputed)
+    inv "$VOUCHER_CONTRACT_ID" "$clinic_id" -- claim --provider "$clinic" --voucher_id "$vid" >/dev/null
+    ;;
   esac
   case "$state" in
-    Attested|Settled)
-      inv "$VOUCHER_CONTRACT_ID" "$ATTESTER_ID" -- attest --attester "$ATTESTER" --voucher_id "$vid" >/dev/null ;;
-    Disputed)
-      inv "$VOUCHER_CONTRACT_ID" "$funder_id" -- dispute --funder "$funder" --voucher_id "$vid" --reason_code 1 >/dev/null ;;
+  Attested | Settled)
+    inv "$VOUCHER_CONTRACT_ID" "$ATTESTER_ID" -- attest --attester "$ATTESTER" --voucher_id "$vid" >/dev/null
+    ;;
+  Disputed)
+    inv "$VOUCHER_CONTRACT_ID" "$funder_id" -- dispute --funder "$funder" --voucher_id "$vid" --reason_code 1 >/dev/null
+    ;;
   esac
   [ "$state" = Settled ] && TO_SETTLE+=("$vid")
   [ "$state" = Refunded ] && TO_REFUND+=("$vid")
@@ -206,23 +234,23 @@ say "Summary"
 declare -A STATUS_NAME=([0]=Funded [1]=Claimed [2]=Attested [3]=Settled [4]=Disputed [5]=Refunded)
 # A failed read here is reported, not fatal: the seeding itself is done.
 last="$(inv "$VOUCHER_CONTRACT_ID" "$ADMIN" --send=no -- next_voucher_id | tr -d '"')" || last=1
-first=$(( last - VOUCHERS ))
+first=$((last - VOUCHERS))
 for vid in $(seq "$first" $((last - 1))); do
   [ "$vid" -ge 1 ] || continue
-  s="$(inv "$VOUCHER_CONTRACT_ID" "$ADMIN" --send=no -- get_voucher --voucher_id "$vid" | jq -r '.status')" \
-    || s="unread"
+  s="$(inv "$VOUCHER_CONTRACT_ID" "$ADMIN" --send=no -- get_voucher --voucher_id "$vid" | jq -r '.status')" ||
+    s="unread"
   name="${STATUS_NAME[$s]:-$s}"
-  COUNT[$name]=$(( ${COUNT[$name]:-0} + 1 ))
+  COUNT[$name]=$((${COUNT[$name]:-0} + 1))
 done
-printf '%s clinics in %s countries\n' "$CLINICS" "$(( CLINICS < ${#COUNTRIES[@]} ? CLINICS : ${#COUNTRIES[@]} ))"
+printf '%s clinics in %s countries\n' "$CLINICS" "$((CLINICS < ${#COUNTRIES[@]} ? CLINICS : ${#COUNTRIES[@]}))"
 for state in "${STATES[@]}"; do printf '  %-9s %s\n' "$state" "${COUNT[$state]:-0}"; done
 if [ "$finished_settles" -lt "${#TO_SETTLE[@]}" ]; then
   printf '\n%s voucher(s) meant to settle are still Attested: the dispute window (%ss)\n' \
-    "$(( ${#TO_SETTLE[@]} - finished_settles ))" "$window"
+    "$((${#TO_SETTLE[@]} - finished_settles))" "$window"
   printf 'is longer than MAX_WAIT (%ss). Settle them later with:\n' "$MAX_WAIT"
   printf '  stellar contract invoke --id %s --source-account %s --network %s -- settle --voucher_id <id>\n' \
     "$VOUCHER_CONTRACT_ID" "$ADMIN" "$NETWORK"
 fi
 if [ "$finished_refunds" -lt "${#TO_REFUND[@]}" ]; then
-  printf '\n%s voucher(s) meant to refund are still Funded.\n' "$(( ${#TO_REFUND[@]} - finished_refunds ))"
+  printf '\n%s voucher(s) meant to refund are still Funded.\n' "$((${#TO_REFUND[@]} - finished_refunds))"
 fi

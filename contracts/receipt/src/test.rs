@@ -5,7 +5,8 @@ use std::string::ToString;
 use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, String, Vec};
 
 use crate::{
-    ReceiptBook, ReceiptBookClient, ReceiptError, MAX_RECEIPTS_PAGE, MAX_RECEIPTS_PER_CALL,
+    ReceiptBook, ReceiptBookClient, ReceiptError, MAX_RECEIPTS_PAGE, MAX_RECEIPTS_PER_BUMP,
+    MAX_RECEIPTS_PER_CALL,
 };
 
 struct Fixture {
@@ -35,6 +36,8 @@ fn global_receipt_count_overflow_is_refused() {
             &bref(&f.env, 7),
             &provider,
             &101u32,
+            &10i128,
+            &0i128,
             &10i128,
         )
         .err()
@@ -66,6 +69,8 @@ fn global_receipt_total_overflow_is_refused() {
             &bref(&f.env, 7),
             &provider,
             &101u32,
+            &10i128,
+            &0i128,
             &10i128,
         )
         .err()
@@ -99,8 +104,16 @@ fn bump_extends_receipt_ttl_without_changing_fields() {
     let f = setup();
     let provider = Address::generate(&f.env);
     let patient = bref(&f.env, 7);
-    f.client
-        .mint(&f.minter, &1u64, &patient, &provider, &101u32, &30_000_000);
+    f.client.mint(
+        &f.minter,
+        &1u64,
+        &patient,
+        &provider,
+        &101u32,
+        &30_000_000,
+        &0i128,
+        &30_000_000,
+    );
     let before = f.client.get_receipt(&1u64);
 
     advance_days(&f, 95);

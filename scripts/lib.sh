@@ -14,7 +14,10 @@
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 
 # die <message> — print an error to stderr and exit 1.
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
 
 # require_command <name> [<install-hint>] — die if the command is not on PATH.
 require_command() {

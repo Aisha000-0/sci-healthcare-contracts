@@ -28,7 +28,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
 
 command -v stellar >/dev/null || die "the stellar CLI is required: https://github.com/stellar/stellar-cli"
 [ -d "$DIST" ] || die "no build directory at $DIST. Run ./scripts/build-wasm.sh first."
@@ -45,6 +48,6 @@ for wasm in "${wasms[@]}"; do
 done
 
 say "Checksums"
-(cd "$DIST" && rm -f SHA256SUMS && sha256sum ./*.wasm ./*.json > SHA256SUMS && cat SHA256SUMS)
+(cd "$DIST" && rm -f SHA256SUMS && sha256sum ./*.wasm ./*.json >SHA256SUMS && cat SHA256SUMS)
 
 say "Exported into $DIST"

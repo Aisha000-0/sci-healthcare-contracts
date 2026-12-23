@@ -66,6 +66,13 @@ pub struct Provider {
     pub category: ProviderCategory,
     /// Hash of the verification evidence bundle (e.g. licence, inspection report).
     pub verification_evidence: Option<BytesN<32>>,
+    /// When this provider's verification lapses, set by `set_verification_expiry`.
+    /// Zero means no expiry is tracked.
+    pub verification_expires_at: u64,
+    /// The `verification_expires_at` value a warning has already been fired
+    /// for, so `check_verification_expiry` warns at most once per cycle.
+    /// Zero means no warning has fired for the current expiry.
+    pub verification_warned_for: u64,
 }
 
 /// Category of a care provider in the registry.
@@ -143,6 +150,40 @@ pub enum DataKey {
     /// insertion order. Uses swap-and-pop on removal so reads stay O(1).
     CountryAt(String, u32),
     Verifier(Address),
+    /// Number of providers in a given lifecycle status.
+    StatusCount(ProviderStatus),
+    /// Admin-configured registration deposit terms.
+    RegistrationDepositConfig,
+    /// Deposit held for a pending provider, with the original terms.
+    RegistrationDeposit(Address),
+    /// Admin-configured window before `verification_expires_at` in which
+    /// `check_verification_expiry` warns. Absent means
+    /// `DEFAULT_EXPIRY_WARNING_WINDOW_SECS`.
+    ExpiryWarningWindow,
+}
+
+/// Instance-storage keys for the shared service-category catalogue.
+///
+/// Kept in a dedicated enum (not `DataKey`) so the category feature's keys are
+/// grouped and the catalogue can be gated on and off without touching the
+/// per-provider registry keys. Stored in the contract instance because the
+/// catalogue is small, admin-managed config read on nearly every service call.
+#[contracttype]
+#[derive(Clone)]
+pub enum CategoryKey {
+    /// Whether category enforcement is switched on. Absent means off.
+    Gate,
+    /// Catalogue entry for a service category `code`.
+    Item(u32),
+}
+
+/// Token and destination used for refundable provider registration deposits.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegistrationDepositConfig {
+    pub token: Address,
+    pub amount: i128,
+    pub fee_account: Address,
 }
 
 #[contracterror]
@@ -165,9 +206,27 @@ pub enum RegistryError {
     /// `upsert_service` may lower a listed price at once, but a rise has to
     /// go through `schedule_service_price`.
     PriceIncreaseNeedsNotice = 13,
+    /// The requested provider status change is not one of the allowed
+    /// transitions, or would leave `Retired`.
+    InvalidTransition = 14,
+    /// A scheduled price of `MAX_PRICE_JUMP` times the current price or more
+    /// needs the explicit `confirm_large_change` flag. Large jumps are almost
+    /// always a typo, and a typo here overcharges every funder that day.
+    LargePriceJumpNeedsConfirmation = 15,
+    /// `set_provider_status` was called with `reason_code` 0. Code 0 means
+    /// "no status change yet" and is only ever written by registration, so a
+    /// real change — above all reinstating a suspended clinic — must say why.
+    MissingReasonCode = 16,
+    InvalidDepositAmount = 17,
+    TokenTransferFailed = 18,
+    TokenAmountMismatch = 19,
+    /// A provider name or service label exceeds its maximum length.
+    ValueTooLong = 20,
     UnknownCategory = 90,
     CategoryDeprecated = 91,
     CategoryExists = 92,
+    /// A verification expiry warning window must be positive.
+    InvalidExpiryWarningWindow = 93,
 }
 
 /// Maps the shared helpers' failures onto this contract's error numbers, so

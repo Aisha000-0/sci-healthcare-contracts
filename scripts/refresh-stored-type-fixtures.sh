@@ -12,6 +12,6 @@ crates=(registry voucher receipt sponsor faucet)
 test_name="stored_type_fixtures_decode_against_current_code"
 
 for crate in "${crates[@]}"; do
-    echo "refreshing contracts/${crate}/fixtures/stored_types"
-    UPDATE_STORED_TYPE_FIXTURES=1 cargo test -p "sci-${crate}" --lib "$test_name"
+  echo "refreshing contracts/${crate}/fixtures/stored_types"
+  UPDATE_STORED_TYPE_FIXTURES=1 cargo test -p "sci-${crate}" --lib "$test_name"
 done

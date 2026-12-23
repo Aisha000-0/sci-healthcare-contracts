@@ -181,7 +181,7 @@
                   "u32": 101
                 },
                 {
-                  "i128": "60000000"
+                  "i128": "36000000"
                 },
                 {
                   "u64": "1702592000"
@@ -203,7 +203,7 @@
                       "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON"
                     },
                     {
-                      "i128": "60000000"
+                      "i128": "36000000"
                     }
                   ]
                 }
@@ -647,6 +647,22 @@
                       "symbol": "verification_evidence"
                     },
                     "val": "void"
+                  },
+                  {
+                    "key": {
+                      "symbol": "verification_expires_at"
+                    },
+                    "val": {
+                      "u64": "0"
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "verification_warned_for"
+                    },
+                    "val": {
+                      "u64": "0"
+                    }
                   }
                 ]
               }
@@ -983,7 +999,20 @@
                   },
                   "void",
                   {
+                    "u32": 0
+                  },
+                  {
                     "u64": "0"
+                  },
+                  {
+                    "u32": 0
+                  },
+                  {
+                    "u32": 0
+                  },
+                  "void",
+                  {
+                    "i128": "0"
                   }
                 ]
               }
@@ -1448,7 +1477,7 @@
               }
             ],
             "data": {
-              "i128": "30000000"
+              "i128": "6000000"
             }
           }
         }
@@ -1485,7 +1514,7 @@
                     "symbol": "previous_amount"
                   },
                   "val": {
-                    "i128": "60000000"
+                    "i128": "36000000"
                   }
                 },
                 {
@@ -1493,7 +1522,7 @@
                     "symbol": "refunded"
                   },
                   "val": {
-                    "i128": "30000000"
+                    "i128": "6000000"
                   }
                 },
                 {

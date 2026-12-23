@@ -138,6 +138,10 @@ pub enum DataKey {
     /// Running total of the amounts of a provider's receipts: the money side
     /// of the clinic's on-chain track record, read by `provider_stats`.
     ProviderTotal(Address),
+    /// Global number of receipts minted.
+    TotalCount,
+    /// Global total amount paid for settled care.
+    TotalAmount,
     /// Contract storage layout version for upgrades.
     StorageVersion,
 }
@@ -161,6 +165,9 @@ pub enum ReceiptError {
     /// up would tell a clinic's accounts something the voucher never paid, so
     /// the mint is refused instead of storing it.
     AmountSplitMismatch = 10,
+    /// A `bump` batch exceeded `MAX_RECEIPTS_PER_BUMP`. One call is capped so
+    /// it cannot exceed the host's resource limits; split the ids and retry.
+    BatchTooLarge = 11,
 }
 
 /// Maps the shared helpers' failures onto this contract's error numbers, so
@@ -419,6 +426,28 @@ impl ReceiptBook {
             }
         }
         receipts
+    }
+
+    /// Extends the storage lifetime of a batch of receipts without touching
+    /// their fields.
+    ///
+    /// Permissionless maintenance: anyone may pay the ledger cost to keep a
+    /// clinic's receipts alive, so a long-lived track record is never archived
+    /// for want of a signer. Unknown ids are skipped, exactly like
+    /// `get_receipts`. A batch larger than `MAX_RECEIPTS_PER_BUMP` is refused
+    /// with `BatchTooLarge` so one call cannot exceed the host's resource
+    /// limits; split the ids and call again.
+    pub fn bump(env: Env, voucher_ids: Vec<u64>) -> Result<(), ReceiptError> {
+        if voucher_ids.len() > MAX_RECEIPTS_PER_BUMP {
+            return Err(ReceiptError::BatchTooLarge);
+        }
+        for voucher_id in voucher_ids.iter() {
+            let key = DataKey::Receipt(voucher_id);
+            if env.storage().persistent().has(&key) {
+                common::extend_persistent(&env, &key);
+            }
+        }
+        Ok(())
     }
 
     /// How many settled care episodes this beneficiary reference has.

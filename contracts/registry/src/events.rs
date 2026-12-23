@@ -5,7 +5,6 @@
 
 pub use sci_common::AdminChanged;
 pub use sci_common::AdminProposed;
-pub use sci_common::Upgraded;
 use soroban_sdk::{contractevent, Address, BytesN, String};
 
 use crate::types::{ProviderCategory, ProviderStatus};
@@ -60,6 +59,26 @@ pub struct VerificationEvidenceSet {
     #[topic]
     pub provider: Address,
     pub evidence_hash: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerificationExpirySet {
+    #[topic]
+    pub provider: Address,
+    /// Zero means the expiry was cleared.
+    pub expires_at: u64,
+}
+
+/// Fired by `check_verification_expiry` once per `expires_at` cycle, inside
+/// the configured warning window before a provider's verification lapses.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerificationExpiringSoon {
+    #[topic]
+    pub provider: Address,
+    pub expires_at: u64,
+    pub now: u64,
 }
 
 #[contractevent]
@@ -138,18 +157,4 @@ pub struct VerifierAdded {
 pub struct VerifierRemoved {
     #[topic]
     pub verifier: Address,
-}
-
-#[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdminProposed {
-    #[topic]
-    pub admin: Address,
-    pub pending_admin: Address,
-}
-
-#[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdminChanged {
-    pub new_admin: Address,
 }

@@ -20,6 +20,59 @@ fn active_provider_manages_catalog() {
 }
 
 #[test]
+fn upsert_service_rejects_a_non_positive_price() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+
+    let err = f
+        .client
+        .try_upsert_service(
+            &provider,
+            &101u32,
+            &String::from_str(&f.env, "Outpatient consult"),
+            &0i128,
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::InvalidPrice);
+}
+
+#[test]
+fn upsert_service_rejects_an_empty_label() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+
+    let err = f
+        .client
+        .try_upsert_service(&provider, &101u32, &String::from_str(&f.env, ""), &100i128)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::EmptyName);
+}
+
+#[test]
+fn upsert_service_rejects_a_label_above_the_maximum_length() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    let too_long = "A".repeat((crate::MAX_LABEL_LEN + 1) as usize);
+
+    let err = f
+        .client
+        .try_upsert_service(
+            &provider,
+            &101u32,
+            &String::from_str(&f.env, &too_long),
+            &100i128,
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::ValueTooLong);
+}
+
+#[test]
 fn upsert_lowers_price_immediately() {
     let f = setup();
     let provider = register_active_provider(&f);

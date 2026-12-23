@@ -166,16 +166,13 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON",
-              "function_name": "set_dispute_window_bounds",
+              "function_name": "set_attestation_cap",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
                 },
                 {
-                  "u64": "60"
-                },
-                {
-                  "u64": "3600"
+                  "u32": 10
                 }
               ]
             }
@@ -572,6 +569,22 @@
                       "symbol": "verification_evidence"
                     },
                     "val": "void"
+                  },
+                  {
+                    "key": {
+                      "symbol": "verification_expires_at"
+                    },
+                    "val": {
+                      "u64": "0"
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "verification_warned_for"
+                    },
+                    "val": {
+                      "u64": "0"
+                    }
                   }
                 ]
               }
@@ -828,6 +841,18 @@
                       "key": {
                         "vec": [
                           {
+                            "symbol": "AttestationCap"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "u32": 10
+                      }
+                    },
+                    {
+                      "key": {
+                        "vec": [
+                          {
                             "symbol": "Config"
                           }
                         ]
@@ -876,6 +901,14 @@
                           },
                           {
                             "key": {
+                              "symbol": "max_amount"
+                            },
+                            "val": {
+                              "i128": "1000000000"
+                            }
+                          },
+                          {
+                            "key": {
                               "symbol": "receipt_book"
                             },
                             "val": {
@@ -897,25 +930,6 @@
                             "val": {
                               "address": "CDS3FDGQ4JA2V3F26Y4BMWWJEC5TT26RJBN7KIQKUMVO2MAOCMDTSZ7A"
                             }
-                          }
-                        ]
-                      }
-                    },
-                    {
-                      "key": {
-                        "vec": [
-                          {
-                            "symbol": "DisputeWindowBounds"
-                          }
-                        ]
-                      },
-                      "val": {
-                        "vec": [
-                          {
-                            "u64": "60"
-                          },
-                          {
-                            "u64": "3600"
                           }
                         ]
                       }
@@ -1186,7 +1200,7 @@
           "v0": {
             "topics": [
               {
-                "symbol": "dispute_window_bounds_changed"
+                "symbol": "attestation_cap_changed"
               },
               {
                 "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
@@ -1196,18 +1210,10 @@
               "map": [
                 {
                   "key": {
-                    "symbol": "max"
+                    "symbol": "cap"
                   },
                   "val": {
-                    "u64": "3600"
-                  }
-                },
-                {
-                  "key": {
-                    "symbol": "min"
-                  },
-                  "val": {
-                    "u64": "60"
+                    "u32": 10
                   }
                 }
               ]

@@ -38,14 +38,38 @@ usage() { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --network) NETWORK="$2"; shift 2 ;;
-    --network=*) NETWORK="${1#--network=}"; shift ;;
-    --rpc-url) RPC_URL="$2"; shift 2 ;;
-    --rpc-url=*) RPC_URL="${1#--rpc-url=}"; shift ;;
-    --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) usage; exit 0 ;;
-    -*) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
-    *) printf 'error: unexpected argument %s\n' "$1" >&2; exit 2 ;;
+  --network)
+    NETWORK="$2"
+    shift 2
+    ;;
+  --network=*)
+    NETWORK="${1#--network=}"
+    shift
+    ;;
+  --rpc-url)
+    RPC_URL="$2"
+    shift 2
+    ;;
+  --rpc-url=*)
+    RPC_URL="${1#--rpc-url=}"
+    shift
+    ;;
+  --dry-run)
+    DRY_RUN=1
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  -*)
+    printf 'error: unknown option %s\n' "$1" >&2
+    exit 2
+    ;;
+  *)
+    printf 'error: unexpected argument %s\n' "$1" >&2
+    exit 2
+    ;;
   esac
 done
 
@@ -55,8 +79,11 @@ ISSUER="${ISSUER:-sci-issuer}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/deployments/$NETWORK.env"
 
-say()  { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
-die()  { printf 'error: %s\n' "$1" >&2; exit 1; }
+say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
 
 run() {
   printf '+ %s\n' "$*"
@@ -65,9 +92,9 @@ run() {
 
 command -v stellar >/dev/null || die "the stellar CLI is required"
 
-ADMIN_ADDR="$(stellar keys address "$ADMIN" 2>/dev/null)" || \
+stellar keys address "$ADMIN" >/dev/null 2>&1 ||
   die "no identity named $ADMIN — run: stellar keys generate $ADMIN"
-ISSUER_ADDR="$(stellar keys address "$ISSUER" 2>/dev/null)" || \
+stellar keys address "$ISSUER" >/dev/null 2>&1 ||
   die "no identity named $ISSUER — run: stellar keys generate $ISSUER"
 
 RPC_FLAG=""
@@ -77,15 +104,15 @@ if [ -n "$RPC_URL" ]; then RPC_FLAG="--rpc-url $RPC_URL"; fi
 
 say "Funding admin and issuer via friendbot"
 # shellcheck disable=SC2086
-run stellar keys fund "$ADMIN" --network "$NETWORK" $RPC_FLAG  || \
+run stellar keys fund "$ADMIN" --network "$NETWORK" $RPC_FLAG ||
   printf '  (admin already funded or friendbot unavailable)\n'
 # shellcheck disable=SC2086
-run stellar keys fund "$ISSUER" --network "$NETWORK" $RPC_FLAG || \
+run stellar keys fund "$ISSUER" --network "$NETWORK" $RPC_FLAG ||
   printf '  (issuer already funded or friendbot unavailable)\n'
 # Fund the seed identities so seed.sh does not need manual intervention.
 for id in sci-clinic sci-attester sci-funder; do
   # shellcheck disable=SC2086
-  run stellar keys fund "$id" --network "$NETWORK" $RPC_FLAG 2>/dev/null || \
+  run stellar keys fund "$id" --network "$NETWORK" $RPC_FLAG 2>/dev/null ||
     printf '  (%s already funded or key missing)\n' "$id"
 done
 
@@ -107,11 +134,11 @@ fi
 
 if [ "$DRY_RUN" -eq 0 ] && [ -f "$ENV_FILE" ]; then
   say "Verifying wiring"
-  run "$ROOT/scripts/verify-deployment.sh" "$NETWORK" || \
+  run "$ROOT/scripts/verify-deployment.sh" "$NETWORK" ||
     printf 'warning: wiring check failed — review the output above\n' >&2
 
   say "Verifying bytecode"
-  run "$ROOT/scripts/verify-deployments.sh" "$NETWORK" --skip-build || \
+  run "$ROOT/scripts/verify-deployments.sh" "$NETWORK" --skip-build ||
     printf 'warning: bytecode check failed — review the output above\n' >&2
 fi
 
@@ -119,14 +146,17 @@ fi
 
 if [ "$DRY_RUN" -eq 0 ] && [ "$NETWORK" = "testnet" ]; then
   say "Deploying faucet (testnet only)"
-  run "$ROOT/scripts/deploy-faucet.sh" "$NETWORK" || \
+  run "$ROOT/scripts/deploy-faucet.sh" "$NETWORK" ||
     printf 'warning: faucet deploy failed — the faucet is optional\n' >&2
 fi
 
 # ── Step 6: Print follow-up variables ────────────────────────────────────
 
 if [ "$DRY_RUN" -eq 0 ] && [ -f "$ENV_FILE" ]; then
-  set -a; source "$ENV_FILE"; set +a
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
   say "Deployment complete — update these variables downstream"
   cat <<BLOCK
 

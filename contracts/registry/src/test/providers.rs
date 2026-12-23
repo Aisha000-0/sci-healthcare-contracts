@@ -75,6 +75,39 @@ fn empty_name_rejected() {
 }
 
 #[test]
+fn name_above_the_maximum_length_rejected() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    let too_long = "A".repeat((crate::MAX_NAME_LEN + 1) as usize);
+    let err = f
+        .client
+        .try_register_provider(
+            &provider,
+            &String::from_str(&f.env, &too_long),
+            &String::from_str(&f.env, "NG"),
+            &ProviderCategory::Clinic,
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::ValueTooLong);
+}
+
+#[test]
+fn set_registration_deposit_rejects_a_negative_amount() {
+    let f = setup();
+    let token = Address::generate(&f.env);
+    let fee_account = Address::generate(&f.env);
+    let err = f
+        .client
+        .try_set_registration_deposit(&f.admin, &token, &-1i128, &fee_account)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::InvalidDepositAmount);
+}
+
+#[test]
 fn register_with_each_category() {
     let f = setup();
     for (category, name) in [
@@ -161,6 +194,251 @@ fn set_verification_evidence_unknown_provider() {
         .unwrap()
         .unwrap();
     assert_eq!(err, RegistryError::ProviderNotFound);
+}
+
+#[test]
+fn update_provider_changes_name_and_country() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    f.client.register_provider(
+        &provider,
+        &String::from_str(&f.env, "Old Name"),
+        &String::from_str(&f.env, "NG"),
+        &ProviderCategory::Clinic,
+    );
+
+    f.client.update_provider(
+        &provider,
+        &String::from_str(&f.env, "New Name"),
+        &String::from_str(&f.env, "KE"),
+    );
+
+    let stored = f.client.get_provider(&provider);
+    assert_eq!(stored.name, String::from_str(&f.env, "New Name"));
+    assert_eq!(stored.country, String::from_str(&f.env, "KE"));
+}
+
+#[test]
+fn update_provider_rejects_empty_name() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    f.client.register_provider(
+        &provider,
+        &String::from_str(&f.env, "Clinic"),
+        &String::from_str(&f.env, "NG"),
+        &ProviderCategory::Clinic,
+    );
+
+    let err = f
+        .client
+        .try_update_provider(
+            &provider,
+            &String::from_str(&f.env, ""),
+            &String::from_str(&f.env, "NG"),
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::EmptyName);
+}
+
+#[test]
+fn update_provider_rejects_a_name_above_the_maximum_length() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    f.client.register_provider(
+        &provider,
+        &String::from_str(&f.env, "Clinic"),
+        &String::from_str(&f.env, "NG"),
+        &ProviderCategory::Clinic,
+    );
+
+    let too_long = "A".repeat((crate::MAX_NAME_LEN + 1) as usize);
+    let err = f
+        .client
+        .try_update_provider(
+            &provider,
+            &String::from_str(&f.env, &too_long),
+            &String::from_str(&f.env, "NG"),
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::ValueTooLong);
+}
+
+#[test]
+fn update_provider_rejects_an_invalid_country_code() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    f.client.register_provider(
+        &provider,
+        &String::from_str(&f.env, "Clinic"),
+        &String::from_str(&f.env, "NG"),
+        &ProviderCategory::Clinic,
+    );
+
+    let err = f
+        .client
+        .try_update_provider(
+            &provider,
+            &String::from_str(&f.env, "Clinic"),
+            &String::from_str(&f.env, "NGA"),
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::InvalidCountry);
+}
+
+#[test]
+fn update_provider_unknown_provider_fails() {
+    let f = setup();
+    let stranger = Address::generate(&f.env);
+    let err = f
+        .client
+        .try_update_provider(
+            &stranger,
+            &String::from_str(&f.env, "Clinic"),
+            &String::from_str(&f.env, "NG"),
+        )
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::ProviderNotFound);
+}
+
+#[test]
+fn update_provider_moves_an_active_provider_between_country_indexes() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    // provider is now active in NG (see register_active_provider).
+    assert_eq!(
+        f.client
+            .providers_in(&String::from_str(&f.env, "NG"), &0, &10)
+            .len(),
+        1
+    );
+
+    f.client.update_provider(
+        &provider,
+        &String::from_str(&f.env, "Clinic"),
+        &String::from_str(&f.env, "KE"),
+    );
+
+    assert_eq!(
+        f.client
+            .providers_in(&String::from_str(&f.env, "NG"), &0, &10)
+            .len(),
+        0
+    );
+    let ke = f
+        .client
+        .providers_in(&String::from_str(&f.env, "KE"), &0, &10);
+    assert_eq!(ke.len(), 1);
+    assert_eq!(ke.get(0).unwrap().owner, provider);
+}
+
+#[test]
+fn update_provider_moves_the_non_last_entry_out_of_its_old_country_index() {
+    let f = setup();
+    let first = register_active_provider(&f);
+    let second = register_active_provider(&f);
+    // Both are active in NG; moving the first (not the last) one away must
+    // swap the last entry into its slot rather than leaving a hole.
+    assert_eq!(
+        f.client
+            .providers_in(&String::from_str(&f.env, "NG"), &0, &10)
+            .len(),
+        2
+    );
+
+    f.client.update_provider(
+        &first,
+        &String::from_str(&f.env, "Clinic"),
+        &String::from_str(&f.env, "KE"),
+    );
+
+    let ng = f
+        .client
+        .providers_in(&String::from_str(&f.env, "NG"), &0, &10);
+    assert_eq!(ng.len(), 1);
+    assert_eq!(ng.get(0).unwrap().owner, second);
+}
+
+#[test]
+fn update_provider_same_country_does_not_touch_the_country_index() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+
+    f.client.update_provider(
+        &provider,
+        &String::from_str(&f.env, "Renamed Clinic"),
+        &String::from_str(&f.env, "NG"),
+    );
+
+    let ng = f
+        .client
+        .providers_in(&String::from_str(&f.env, "NG"), &0, &10);
+    assert_eq!(ng.len(), 1);
+    assert_eq!(
+        ng.get(0).unwrap().name,
+        String::from_str(&f.env, "Renamed Clinic")
+    );
+}
+
+#[test]
+fn suspending_a_non_last_active_provider_swaps_it_out_of_the_country_index() {
+    let f = setup();
+    let first = register_active_provider(&f);
+    let second = register_active_provider(&f);
+    assert_eq!(
+        f.client
+            .providers_in(&String::from_str(&f.env, "NG"), &0, &10)
+            .len(),
+        2
+    );
+
+    // Suspending the first (not the last) active provider must swap the
+    // last entry into its slot rather than leaving a hole.
+    f.client.set_provider_status(
+        &f.admin,
+        &first,
+        &ProviderStatus::Suspended,
+        &REASON_VERIFIED,
+    );
+
+    let ng = f
+        .client
+        .providers_in(&String::from_str(&f.env, "NG"), &0, &10);
+    assert_eq!(ng.len(), 1);
+    assert_eq!(ng.get(0).unwrap().owner, second);
+}
+
+#[test]
+fn provider_country_is_empty_for_an_unregistered_provider() {
+    let f = setup();
+    let stranger = Address::generate(&f.env);
+    assert_eq!(
+        f.client.get_provider_country(&stranger),
+        String::from_str(&f.env, "")
+    );
+}
+
+#[test]
+fn provider_country_matches_registration() {
+    let f = setup();
+    let provider = Address::generate(&f.env);
+    f.client.register_provider(
+        &provider,
+        &String::from_str(&f.env, "Clinic"),
+        &String::from_str(&f.env, "KE"),
+        &ProviderCategory::Clinic,
+    );
+    assert_eq!(
+        f.client.get_provider_country(&provider),
+        String::from_str(&f.env, "KE")
+    );
 }
 
 #[test]
@@ -581,4 +859,115 @@ fn reinstating_with_reason_zero_is_rejected() {
         .unwrap();
     assert_eq!(err, RegistryError::MissingReasonCode);
     assert_still_suspended(&f, &provider);
+}
+
+// ----- verification expiry warning (#396) -----
+
+#[test]
+fn warns_once_inside_the_window_before_expiry() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    let now = f.env.ledger().timestamp();
+    let window = 7 * 24 * 60 * 60;
+    let expires_at = now + window + 1;
+    f.client
+        .set_verification_expiry(&f.admin, &provider, &expires_at);
+
+    // Too early: still outside the window.
+    assert!(!f.client.check_verification_expiry(&provider));
+
+    f.env
+        .ledger()
+        .with_mut(|li| li.timestamp = expires_at - window);
+
+    assert!(f.client.check_verification_expiry(&provider));
+    // Firing again in the same cycle is a no-op.
+    assert!(!f.client.check_verification_expiry(&provider));
+}
+
+#[test]
+fn does_not_warn_once_verification_has_already_lapsed() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    let now = f.env.ledger().timestamp();
+    let expires_at = now + 100;
+    f.client
+        .set_verification_expiry(&f.admin, &provider, &expires_at);
+
+    f.env.ledger().with_mut(|li| li.timestamp = expires_at);
+    assert!(!f.client.check_verification_expiry(&provider));
+}
+
+#[test]
+fn no_expiry_set_never_warns() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    assert!(!f.client.check_verification_expiry(&provider));
+}
+
+#[test]
+fn renewing_the_expiry_starts_a_fresh_warning_cycle() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    let now = f.env.ledger().timestamp();
+    let window = 7 * 24 * 60 * 60;
+    let expires_at = now + window;
+    f.client
+        .set_verification_expiry(&f.admin, &provider, &expires_at);
+    assert!(f.client.check_verification_expiry(&provider));
+    assert!(!f.client.check_verification_expiry(&provider));
+
+    // Renewed further out, then brought back into the window: warns again.
+    let new_expiry = expires_at + 1000;
+    f.client
+        .set_verification_expiry(&f.admin, &provider, &new_expiry);
+    f.env
+        .ledger()
+        .with_mut(|li| li.timestamp = new_expiry - window);
+    assert!(f.client.check_verification_expiry(&provider));
+}
+
+#[test]
+fn custom_warning_window_is_honoured() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    let now = f.env.ledger().timestamp();
+    let custom_window = 2 * 24 * 60 * 60;
+    f.client.set_expiry_warning_window(&f.admin, &custom_window);
+
+    let expires_at = now + custom_window + 10;
+    f.client
+        .set_verification_expiry(&f.admin, &provider, &expires_at);
+    assert!(!f.client.check_verification_expiry(&provider));
+
+    f.env
+        .ledger()
+        .with_mut(|li| li.timestamp = expires_at - custom_window);
+    assert!(f.client.check_verification_expiry(&provider));
+}
+
+#[test]
+fn zero_warning_window_is_rejected() {
+    let f = setup();
+    let err = f
+        .client
+        .try_set_expiry_warning_window(&f.admin, &0u64)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::InvalidExpiryWarningWindow);
+}
+
+#[test]
+fn only_admin_or_verifier_may_set_expiry() {
+    let f = setup();
+    let provider = register_active_provider(&f);
+    let stranger = Address::generate(&f.env);
+    let err = f
+        .client
+        .try_set_verification_expiry(&stranger, &provider, &(f.env.ledger().timestamp() + 100))
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, RegistryError::NotAuthorized);
 }

@@ -154,6 +154,21 @@ pub fn require_admin(stored: &Address, admin: &Address) -> Result<(), CommonErro
     Ok(())
 }
 
+/// Clamp a pagination request to a slice of `[start, end)` over `total`
+/// items, capping the page size at `max`. Returns `None` when `start` is past
+/// the end or the effective limit is zero, so callers return an empty page.
+pub fn page_bounds(start: u32, limit: u32, total: u32, max: u32) -> Option<(u32, u32)> {
+    if start >= total {
+        return None;
+    }
+    let clamped = limit.min(max);
+    if clamped == 0 {
+        return None;
+    }
+    let end = start.saturating_add(clamped).min(total);
+    Some((start, end))
+}
+
 #[cfg(test)]
 mod ttl_doc_tests {
     use super::*;

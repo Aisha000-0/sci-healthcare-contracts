@@ -12,6 +12,6 @@ crates=(registry voucher receipt sponsor faucet)
 test_name="storage_counts_match_the_committed_table"
 
 for crate in "${crates[@]}"; do
-    echo "refreshing contracts/${crate}/storage-counts.md"
-    UPDATE_STORAGE_COUNTS=1 cargo test -p "sci-${crate}" --lib "$test_name"
+  echo "refreshing contracts/${crate}/storage-counts.md"
+  UPDATE_STORAGE_COUNTS=1 cargo test -p "sci-${crate}" --lib "$test_name"
 done

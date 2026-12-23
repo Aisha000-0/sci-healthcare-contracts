@@ -53,11 +53,16 @@ EOF
 OUT_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) usage; exit 0 ;;
-    -*) die "unknown option: $1" ;;
-    *)
-      if [ -z "$OUT_ARG" ]; then OUT_ARG="$1"; else die "unexpected argument: $1"; fi
-      shift; continue ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  -*) die "unknown option: $1" ;;
+  *)
+    if [ -z "$OUT_ARG" ]; then OUT_ARG="$1"; else die "unexpected argument: $1"; fi
+    shift
+    continue
+    ;;
   esac
   shift
 done
@@ -94,7 +99,7 @@ say "Building contracts ($TARGET, release profile)"
   # declares it does its own spec shaking; stellar-cli 25.2+ sets this. We
   # build with plain cargo and wasm-opt, so set it here: the release, the
   # deployment and CI all go through this script and get the same bytes.
-  SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1     RUSTFLAGS="${RUSTFLAGS:-}$REMAP" cargo build --target "$TARGET" --release --locked
+  SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1 RUSTFLAGS="${RUSTFLAGS:-}$REMAP" cargo build --target "$TARGET" --release --locked
 )
 
 say "Optimising"
@@ -108,6 +113,6 @@ for wasm in "$ROOT/target/$TARGET/release/"*.wasm; do
 done
 
 say "Checksums"
-(cd "$OUT" && sha256sum ./*.wasm > SHA256SUMS && cat SHA256SUMS)
+(cd "$OUT" && sha256sum ./*.wasm >SHA256SUMS && cat SHA256SUMS)
 
 say "Built into $OUT"

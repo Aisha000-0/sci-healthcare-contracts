@@ -205,6 +205,9 @@ Every public function, with the exact signer it demands — no signature that is
 | `registration_deposit` | none (view) |
 | `register_provider` | `owner` |
 | `set_provider_status` | `caller` |
+| `set_verification_evidence` | `admin` |
+| `update_provider_category` | `provider_addr` |
+| `retire` | `owner` |
 | `upsert_service` | `provider_addr` |
 | `schedule_service_price` | `provider_addr` |
 | `remove_service` | `provider_addr` |

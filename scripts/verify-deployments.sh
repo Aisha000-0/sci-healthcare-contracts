@@ -34,26 +34,55 @@ SKIP_BUILD=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --wasm-dir)
-      [ $# -ge 2 ] || { printf 'error: --wasm-dir needs a directory\n' >&2; exit 2; }
-      WASM_DIR="$2"; shift 2 ;;
-    --wasm-dir=*) WASM_DIR="${1#--wasm-dir=}"; shift ;;
-    --skip-build) SKIP_BUILD=1; shift ;;
-    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    -*) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
-    *)
-      if [ -z "$NETWORK" ]; then NETWORK="$1"; else printf 'error: unexpected argument %s\n' "$1" >&2; exit 2; fi
-      shift ;;
+  --wasm-dir)
+    [ $# -ge 2 ] || {
+      printf 'error: --wasm-dir needs a directory\n' >&2
+      exit 2
+    }
+    WASM_DIR="$2"
+    shift 2
+    ;;
+  --wasm-dir=*)
+    WASM_DIR="${1#--wasm-dir=}"
+    shift
+    ;;
+  --skip-build)
+    SKIP_BUILD=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '2,25p' "${BASH_SOURCE[0]}"
+    exit 0
+    ;;
+  -*)
+    printf 'error: unknown option %s\n' "$1" >&2
+    exit 2
+    ;;
+  *)
+    if [ -z "$NETWORK" ]; then NETWORK="$1"; else
+      printf 'error: unexpected argument %s\n' "$1" >&2
+      exit 2
+    fi
+    shift
+    ;;
   esac
 done
 NETWORK="${NETWORK:-testnet}"
 
 ENV_FILE="$ROOT/deployments/$NETWORK.env"
-[ -f "$ENV_FILE" ] || { printf 'error: no deployment file at %s\n' "$ENV_FILE" >&2; exit 1; }
+[ -f "$ENV_FILE" ] || {
+  printf 'error: no deployment file at %s\n' "$ENV_FILE" >&2
+  exit 1
+}
+set -a
 # shellcheck disable=SC1090
-set -a; source "$ENV_FILE"; set +a
+source "$ENV_FILE"
+set +a
 
-command -v stellar >/dev/null || { printf 'error: the stellar CLI is required: https://github.com/stellar/stellar-cli\n' >&2; exit 1; }
+command -v stellar >/dev/null || {
+  printf 'error: the stellar CLI is required: https://github.com/stellar/stellar-cli\n' >&2
+  exit 1
+}
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 
@@ -117,8 +146,8 @@ for entry in "${CONTRACTS[@]}"; do
   interface_detail=""
   deployed_iface="$TMP/$file.iface.json"
   local_iface="$TMP/$file.local.iface.json"
-  if stellar contract info interface --contract-id "$id" --network "$NETWORK" --output json >"$deployed_iface" 2>/dev/null \
-     && stellar contract info interface --wasm "$local_wasm" --output json >"$local_iface" 2>/dev/null; then
+  if stellar contract info interface --contract-id "$id" --network "$NETWORK" --output json >"$deployed_iface" 2>/dev/null &&
+    stellar contract info interface --wasm "$local_wasm" --output json >"$local_iface" 2>/dev/null; then
     if diff -q "$deployed_iface" "$local_iface" >/dev/null 2>&1; then
       interface_state="match"
       interface_matches=$((interface_matches + 1))
@@ -159,7 +188,8 @@ if [ -f "$JSON_FILE" ] && command -v jq >/dev/null 2>&1; then
     id="${!var:-}"
     [ -n "$id" ] || continue
 
-    name="${file#sci_}"; name="${name%.wasm}"
+    name="${file#sci_}"
+    name="${name%.wasm}"
     recorded_hash="$(jq -r ".contracts.${name}.wasm_hash // empty" "$JSON_FILE" 2>/dev/null || printf '')"
     [ -n "$recorded_hash" ] || continue
 

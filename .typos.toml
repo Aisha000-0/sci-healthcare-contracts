@@ -24,4 +24,12 @@ extend-exclude = [
   "docs/ig/**",
   "docs/pt/**",
   "docs/yo/**",
+  # Link listings to the translated guides above: the link text itself is
+  # non-English (Igbo, Hausa, ...), same reason as the directories above.
+  "docs/SUMMARY.md",
+  "docs/README.md",
+  # Fixtures pin real Stellar contract/account addresses (base32, A-Z2-7):
+  # random substrings of them ("ND", ...) read as English typos.
+  "contracts/*/test_snapshots/**",
+  "deployments/**",
 ]

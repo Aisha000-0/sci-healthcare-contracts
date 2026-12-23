@@ -34,14 +34,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/deployments/$NETWORK.env"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
 
 command -v stellar >/dev/null || die "the stellar CLI is required: https://github.com/stellar/stellar-cli"
 
 # On CI: if the secret is absent (fork or dependabot PR), skip gracefully so
 # the workflow passes without exposing the key.
 if [ -n "${EXTEND_SECRET:-}" ]; then
-  stellar keys add "$EXTEND_IDENTITY" --secret-key --overwrite <<< "$EXTEND_SECRET" >/dev/null 2>&1 || \
+  stellar keys add "$EXTEND_IDENTITY" --secret-key --overwrite <<<"$EXTEND_SECRET" >/dev/null 2>&1 ||
     stellar keys import "$EXTEND_IDENTITY" "$EXTEND_SECRET" >/dev/null 2>&1 || true
 elif ! stellar keys address "$EXTEND_IDENTITY" >/dev/null 2>&1; then
   printf 'notice: EXTEND_SECRET is not set and no %s identity exists locally.\n' "$EXTEND_IDENTITY"
@@ -50,8 +53,10 @@ elif ! stellar keys address "$EXTEND_IDENTITY" >/dev/null 2>&1; then
 fi
 
 [ -f "$ENV_FILE" ] || die "no deployment at $ENV_FILE; run scripts/deploy.sh $NETWORK first"
+set -a
 # shellcheck disable=SC1090
-set -a; source "$ENV_FILE"; set +a
+source "$ENV_FILE"
+set +a
 
 # contract-variable -> display name
 CONTRACTS=(
@@ -63,9 +68,9 @@ CONTRACTS=(
 
 remaining_ttl() {
   local id="$1"
-  stellar contract info --id "$id" --network "$NETWORK" 2>/dev/null \
-    | grep -i 'instance.*ttl\|ttl.*instance\|live_until_ledger' \
-    | head -1 || true
+  stellar contract info --id "$id" --network "$NETWORK" 2>/dev/null |
+    grep -i 'instance.*ttl\|ttl.*instance\|live_until_ledger' |
+    head -1 || true
 }
 
 TMP="$(mktemp -d)"
@@ -84,8 +89,11 @@ for entry in "${CONTRACTS[@]}"; do
     --id "$id" \
     --ledgers-to-expire "$LEDGERS" \
     --source-account "$EXTEND_IDENTITY" \
-    --network "$NETWORK" \
-    || { printf 'warning: could not extend instance for %s\n' "$name" >&2; continue; }
+    --network "$NETWORK" ||
+    {
+      printf 'warning: could not extend instance for %s\n' "$name" >&2
+      continue
+    }
   printf '  instance extended to %s ledgers\n' "$LEDGERS"
 
   # Extend the uploaded wasm code entry so the bytecode does not archive.
@@ -97,9 +105,9 @@ for entry in "${CONTRACTS[@]}"; do
       --wasm-hash "$wasm_hash" \
       --ledgers-to-expire "$LEDGERS" \
       --source-account "$EXTEND_IDENTITY" \
-      --network "$NETWORK" \
-      && printf '  code extended (hash %s…)\n' "${wasm_hash:0:12}" \
-      || printf 'warning: could not extend code for %s\n' "$name" >&2
+      --network "$NETWORK" &&
+      printf '  code extended (hash %s…)\n' "${wasm_hash:0:12}" ||
+      printf 'warning: could not extend code for %s\n' "$name" >&2
   else
     printf 'warning: could not fetch wasm for %s; skipping code extension\n' "$name" >&2
   fi

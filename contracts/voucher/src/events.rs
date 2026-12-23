@@ -56,6 +56,16 @@ pub struct VoucherDeclined {
     pub amount: i128,
 }
 
+/// A provider gave up a claim on a voucher whose patient never attended,
+/// returning it to `Funded` so it can be reclaimed or refunded.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClaimReleased {
+    #[topic]
+    pub provider: Address,
+    pub voucher_id: u64,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VoucherAttested {
@@ -70,6 +80,9 @@ pub struct VoucherAttested {
     /// Appended: attestations this attester has left today (UTC), so a
     /// burst from one key is visible to the indexer as it happens.
     pub remaining_today: u32,
+    /// Appended: bounded clinical outcome code from `attest_with_outcome`
+    /// (`OUTCOME_UNSPECIFIED` when attested with plain `attest`).
+    pub outcome_code: u32,
 }
 
 #[contractevent]
@@ -116,11 +129,35 @@ pub struct VoucherRefunded {
     #[topic]
     pub funder: Address,
     pub voucher_id: u64,
-    /// Already carried by this event; left where it is so existing
-    /// consumers keep reading the same field.
+    /// The amount paid back to `funder`: the whole voucher amount, or
+    /// `amount - co_funder_share` once a co-funder has topped it up.
     pub amount: i128,
     /// Appended, after the original fields; see `VoucherClaimed`.
     pub service_code: u32,
+}
+
+/// Fired alongside `VoucherRefunded` when a voucher has a co-funder: its
+/// share of the refund going back to it.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoFunderRefunded {
+    #[topic]
+    pub co_funder: Address,
+    pub voucher_id: u64,
+    pub amount: i128,
+}
+
+/// Fired by `add_co_funder` when a second funder tops up an unclaimed
+/// voucher.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VoucherCoFunded {
+    #[topic]
+    pub co_funder: Address,
+    pub voucher_id: u64,
+    pub amount: i128,
+    /// The voucher's total amount after this contribution.
+    pub total_amount: i128,
 }
 
 #[contractevent]

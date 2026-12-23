@@ -38,14 +38,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-_site}"
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
 say() { printf '\n==> %s\n' "$1"; }
 
 if [ -z "${DOCS_BASE_PATH+set}" ]; then
   DOCS_BASE_PATH="/$(basename "$(git -C "$ROOT" rev-parse --show-toplevel)")"
 fi
 BASE="${DOCS_BASE_PATH%/}"
-case "$BASE" in ''|/*) ;; *) die "DOCS_BASE_PATH must start with / (got '$DOCS_BASE_PATH')" ;; esac
+case "$BASE" in '' | /*) ;; *) die "DOCS_BASE_PATH must start with / (got '$DOCS_BASE_PATH')" ;; esac
 
 export BUNDLE_GEMFILE="${BUNDLE_GEMFILE:-$ROOT/scripts/docs-site/Gemfile}"
 command -v bundle >/dev/null || die "bundler not found. Install Ruby, then: BUNDLE_GEMFILE=scripts/docs-site/Gemfile bundle install"
@@ -68,7 +71,7 @@ build() {
   local extra="$WORK/version-$version.yml"
   # The plugins and markdown settings GitHub's legacy Pages builder applied
   # on its own (see scripts/docs-site/Gemfile), then the version values.
-  cat > "$extra" <<YAML
+  cat >"$extra" <<YAML
 plugins:
   - jekyll-remote-theme
   - jekyll-relative-links
@@ -125,7 +128,7 @@ done
 if [ -n "$LATEST" ] && [ -d "$OUT/$LATEST" ]; then
   say "Pointing ${BASE}/latest/ at $LATEST"
   mkdir -p "$OUT/latest"
-  cat > "$OUT/latest/index.html" <<HTML
+  cat >"$OUT/latest/index.html" <<HTML
 <!doctype html>
 <html lang="en">
 <head>

@@ -35,26 +35,49 @@ NETWORK=""
 ENV_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --env-file)
-      [ $# -ge 2 ] || { printf 'error: --env-file needs a path\n' >&2; exit 2; }
-      ENV_FILE="$2"; shift 2 ;;
-    --env-file=*) ENV_FILE="${1#--env-file=}"; shift ;;
-    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    -*) printf 'error: unknown option %s\n' "$1" >&2; exit 2 ;;
-    *)
-      if [ -z "$NETWORK" ]; then NETWORK="$1"; else printf 'error: unexpected argument %s\n' "$1" >&2; exit 2; fi
-      shift ;;
+  --env-file)
+    [ $# -ge 2 ] || {
+      printf 'error: --env-file needs a path\n' >&2
+      exit 2
+    }
+    ENV_FILE="$2"
+    shift 2
+    ;;
+  --env-file=*)
+    ENV_FILE="${1#--env-file=}"
+    shift
+    ;;
+  -h | --help)
+    sed -n '2,29p' "${BASH_SOURCE[0]}"
+    exit 0
+    ;;
+  -*)
+    printf 'error: unknown option %s\n' "$1" >&2
+    exit 2
+    ;;
+  *)
+    if [ -z "$NETWORK" ]; then NETWORK="$1"; else
+      printf 'error: unexpected argument %s\n' "$1" >&2
+      exit 2
+    fi
+    shift
+    ;;
   esac
 done
 NETWORK="${NETWORK:-testnet}"
 ENV_FILE="${ENV_FILE:-$ROOT/deployments/$NETWORK.env}"
 
-die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
 command -v stellar >/dev/null || die "the stellar CLI is required: https://github.com/stellar/stellar-cli"
 command -v jq >/dev/null || die "jq is required"
 [ -f "$ENV_FILE" ] || die "no deployment file at $ENV_FILE"
+set -a
 # shellcheck disable=SC1090
-set -a; source "$ENV_FILE"; set +a
+source "$ENV_FILE"
+set +a
 
 for var in REGISTRY_CONTRACT_ID VOUCHER_CONTRACT_ID RECEIPT_CONTRACT_ID USDC_CONTRACT_ID ADMIN_ADDRESS; do
   [ -n "${!var:-}" ] || die "$var is not set in $ENV_FILE"
@@ -87,19 +110,19 @@ printf 'Checking the %s deployment against %s\n\n' "$NETWORK" "$ENV_FILE"
 
 config="$(view "$VOUCHER_CONTRACT_ID" get_config)"
 field() { [ -n "$config" ] && printf '%s' "$config" | jq -r ".$1 // empty" 2>/dev/null || true; }
-check "voucher.registry is the registry"         "$REGISTRY_CONTRACT_ID" "$(field registry)"
-check "voucher.receipt_book is the receipt book" "$RECEIPT_CONTRACT_ID"  "$(field receipt_book)"
-check "voucher.token is USDC"                    "$USDC_CONTRACT_ID"     "$(field token)"
-check "voucher.admin is ADMIN_ADDRESS"           "$ADMIN_ADDRESS"        "$(field admin)"
-check "voucher.fee_bps is $EXPECT_FEE_BPS"       "$EXPECT_FEE_BPS"       "$(field fee_bps)"
-check "voucher.fee_account"                      "$EXPECT_FEE_ACCOUNT"   "$(field fee_account)"
-check "voucher.dispute_window is ${EXPECT_WINDOW}s" "$EXPECT_WINDOW"     "$(field dispute_window)"
+check "voucher.registry is the registry" "$REGISTRY_CONTRACT_ID" "$(field registry)"
+check "voucher.receipt_book is the receipt book" "$RECEIPT_CONTRACT_ID" "$(field receipt_book)"
+check "voucher.token is USDC" "$USDC_CONTRACT_ID" "$(field token)"
+check "voucher.admin is ADMIN_ADDRESS" "$ADMIN_ADDRESS" "$(field admin)"
+check "voucher.fee_bps is $EXPECT_FEE_BPS" "$EXPECT_FEE_BPS" "$(field fee_bps)"
+check "voucher.fee_account" "$EXPECT_FEE_ACCOUNT" "$(field fee_account)"
+check "voucher.dispute_window is ${EXPECT_WINDOW}s" "$EXPECT_WINDOW" "$(field dispute_window)"
 check "voucher.max_amount is $EXPECT_MAX_VOUCHER_AMOUNT" "$EXPECT_MAX_VOUCHER_AMOUNT" "$(field max_amount)"
 
 unquote() { jq -r '.' 2>/dev/null || true; }
-check "receipt minter is the voucher"  "$VOUCHER_CONTRACT_ID" "$(view "$RECEIPT_CONTRACT_ID" get_minter | unquote)"
-check "receipt admin is ADMIN_ADDRESS" "$ADMIN_ADDRESS"       "$(view "$RECEIPT_CONTRACT_ID" get_admin | unquote)"
-check "registry admin is ADMIN_ADDRESS" "$ADMIN_ADDRESS"      "$(view "$REGISTRY_CONTRACT_ID" get_admin | unquote)"
+check "receipt minter is the voucher" "$VOUCHER_CONTRACT_ID" "$(view "$RECEIPT_CONTRACT_ID" get_minter | unquote)"
+check "receipt admin is ADMIN_ADDRESS" "$ADMIN_ADDRESS" "$(view "$RECEIPT_CONTRACT_ID" get_admin | unquote)"
+check "registry admin is ADMIN_ADDRESS" "$ADMIN_ADDRESS" "$(view "$REGISTRY_CONTRACT_ID" get_admin | unquote)"
 
 if [ -n "${FAUCET_CONTRACT_ID:-}" ]; then
   faucet="$(view "$FAUCET_CONTRACT_ID" get_config)"
