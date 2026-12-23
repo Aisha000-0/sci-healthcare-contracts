@@ -73,7 +73,7 @@ Watch it under **My vouchers**.
 
 **The clinic claimed, but nobody ever confirmed the visit.** You can dispute straight away. If you do nothing, the voucher becomes refundable seven days after its expiry date and **Refund me** appears again.
 
-**The clinic claimed but did not treat them.** Press **Dispute** while the status is `Claimed` or `Attested`. Funds freeze and an administrator reviews it. Do this before the dispute window closes — 72 hours after attestation. Once it closes, settlement is automatic and irreversible.
+**The clinic claimed but did not treat them.** Press **Dispute** while the status is `Claimed` or `Attested`. Funds freeze and an administrator reviews it. Do this before the dispute window closes — 72 hours after attestation. Once it closes, settlement is automatic and irreversible. You may be asked for a small [refundable bond](../protocol/economics.md#the-dispute-bond): you get it back if the dispute is upheld, and the clinic keeps it if it is rejected.
 
 **The window closed and you missed it.** The money has gone to the clinic. The protocol cannot claw it back. Raise it with the clinic directly.
 

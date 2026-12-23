@@ -1,7 +1,7 @@
 use sci_common as common;
 use soroban_sdk::{Address, Env, String, Vec};
 
-use crate::types::{DataKey, Provider, ProviderStatus, RegistryError, ServiceItem};
+use crate::types::{AttesterStats, DataKey, Provider, ProviderStatus, RegistryError, ServiceItem};
 
 /// Most providers one `list_providers` call may return.
 ///
@@ -131,6 +131,34 @@ pub(crate) fn write_capacity(env: &Env, addr: &Address, capacity: u32) {
 pub(crate) fn write_attester(env: &Env, addr: &Address, enabled: bool) {
     let key = DataKey::Attester(addr.clone());
     env.storage().persistent().set(&key, &enabled);
+    common::extend_persistent(env, &key);
+}
+
+pub(crate) fn read_voucher_contract(env: &Env) -> Option<Address> {
+    env.storage().instance().get(&DataKey::VoucherContract)
+}
+
+pub(crate) fn write_voucher_contract(env: &Env, voucher: &Address) {
+    env.storage()
+        .instance()
+        .set(&DataKey::VoucherContract, voucher);
+}
+
+/// An attester's track record; all zero when nothing has been recorded.
+pub(crate) fn read_attester_stats(env: &Env, attester: &Address) -> AttesterStats {
+    let key = DataKey::AttesterStats(attester.clone());
+    match env.storage().persistent().get(&key) {
+        Some(stats) => {
+            common::extend_persistent(env, &key);
+            stats
+        }
+        None => AttesterStats::default(),
+    }
+}
+
+pub(crate) fn write_attester_stats(env: &Env, attester: &Address, stats: &AttesterStats) {
+    let key = DataKey::AttesterStats(attester.clone());
+    env.storage().persistent().set(&key, stats);
     common::extend_persistent(env, &key);
 }
 

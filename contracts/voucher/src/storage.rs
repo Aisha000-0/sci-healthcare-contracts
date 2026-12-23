@@ -570,6 +570,36 @@ pub(crate) fn write_escrow_cap(env: &Env, cap: i128) {
     env.storage().instance().set(&DataKey::EscrowCap, &cap);
 }
 
+/// Dispute bond in basis points of the voucher amount; 0 when never set.
+pub(crate) fn read_dispute_bond_bps(env: &Env) -> u32 {
+    env.storage()
+        .instance()
+        .get(&DataKey::DisputeBondBps)
+        .unwrap_or(0)
+}
+
+pub(crate) fn write_dispute_bond_bps(env: &Env, bps: u32) {
+    env.storage().instance().set(&DataKey::DisputeBondBps, &bps);
+}
+
+/// The bond held for a voucher's open dispute; 0 when none is.
+pub(crate) fn read_dispute_bond(env: &Env, id: u64) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::DisputeBond(id))
+        .unwrap_or(0)
+}
+
+pub(crate) fn write_dispute_bond(env: &Env, id: u64, amount: i128) {
+    let key = DataKey::DisputeBond(id);
+    env.storage().persistent().set(&key, &amount);
+    common::extend_persistent(env, &key);
+}
+
+pub(crate) fn remove_dispute_bond(env: &Env, id: u64) {
+    env.storage().persistent().remove(&DataKey::DisputeBond(id));
+}
+
 /// The value above which a voucher must carry a presence commitment; 0 when
 /// there is no protocol-level requirement.
 pub(crate) fn read_presence_threshold(env: &Env) -> i128 {

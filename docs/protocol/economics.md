@@ -11,7 +11,7 @@ translations:
 
 ## Funding overpayments
 
-`create_voucher` accepts an amount from the listed service price up to **20% above it** (`MAX_OVERPAY_BPS = 2,000`). This allows small quote or rounding differences while preventing a mistyped amount from sending an arbitrarily large extra payment to the clinic. An amount exactly at the cap is accepted; one smallest token unit above it is rejected with `AmountAboveMaxPrice` (#25). The cap is calculated with checked integer arithmetic; an overflow returns `MathOverflow`.
+`create_voucher` accepts an amount from the listed service price up to **20% above it** (`MAX_OVERPAY_BPS = 2,000`). This allows small quote or rounding differences while preventing a mistyped amount from sending an arbitrarily large extra payment to the clinic. An amount exactly at the cap is accepted; one smallest token unit above it is rejected with `AmountAboveMaxPrice` (#44). The cap is calculated with checked integer arithmetic; an overflow returns `MathOverflow`.
 
 For example, a service listed at 30,000,000 stroops can be funded for at most 36,000,000 stroops. If a funder does overpay within that limit, `reduce_amount` can still return the difference before the clinic claims the voucher.
 
@@ -99,6 +99,25 @@ stellar contract invoke --id "$VOUCHER_CONTRACT_ID" --source-account sci-admin \
 - **Funding is free.** The fee is taken once, at settlement.
 - **The attester share is part of the fee.** It comes out of the protocol fee, not out of the clinic's net, so configuring it never reduces what the clinic receives.
 - **No spread.** The protocol does not convert currency and takes no exchange margin.
+
+## The dispute bond
+
+A dispute freezes a clinic's money for up to 30 days and costs the funder nothing, so a funder with no case can still make the clinic wait. The admin can require a small refundable bond to discourage that. **It is off by default.**
+
+`set_dispute_bond_bps(admin, bps)` sets it in basis points of the voucher amount, up to 1,000 (10%). `dispute` then moves the bond from the funder into the contract next to the escrowed amount. How the dispute ends decides who gets it:
+
+| Outcome | Funder gets back | Clinic receives |
+| --- | --- | --- |
+| Upheld: `resolve_dispute(.., true)` | all of it | nothing |
+| Rejected: `resolve_dispute(.., false)` | nothing | all of it |
+| Split: `resolve_split(.., to_provider)` | the rest | `bond * to_provider / amount`, rounded down |
+| Not resolved in 30 days: `refund` | all of it | nothing |
+
+On a 15 USDC voucher with a 5% bond, the funder posts 0.75 USDC. If the dispute is upheld they get 15.75 USDC back. If it is rejected the clinic receives 14.85 USDC for the care (after the 1% fee) plus the 0.75 USDC bond. If the admin awards the clinic a third, 0.25 USDC of the bond goes to the clinic and 0.50 USDC returns.
+
+- **A forfeited bond goes to the clinic, never to the protocol.** The clinic is the one who waited, and the admin who decides the dispute must not earn anything by rejecting it. No fee is taken on a bond.
+- **The bond is fixed when the dispute is raised.** Changing the setting later affects new disputes only.
+- **The funder needs the bond in their wallet.** If they do not have it, `dispute` fails and the voucher is unchanged, so an app should show the bond before the funder signs.
 
 ## Network costs
 

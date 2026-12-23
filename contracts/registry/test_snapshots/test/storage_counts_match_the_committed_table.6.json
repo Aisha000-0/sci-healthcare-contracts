@@ -70,13 +70,16 @@
           "function": {
             "contract_fn": {
               "contract_address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
-              "function_name": "update_provider_category",
+              "function_name": "update_provider",
               "args": [
                 {
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
                 },
                 {
-                  "u32": 1
+                  "string": "Renamed Clinic"
+                },
+                {
+                  "string": "KE"
                 }
               ]
             }
@@ -96,6 +99,36 @@
     "min_temp_entry_ttl": 16,
     "max_entry_ttl": 6312000,
     "ledger_entries": [
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+              "key": {
+                "vec": [
+                  {
+                    "symbol": "CountryAt"
+                  },
+                  {
+                    "string": "KE"
+                  },
+                  {
+                    "u32": 0
+                  }
+                ]
+              },
+              "durability": "persistent",
+              "val": {
+                "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 1555200
+      },
       {
         "entry": {
           "last_modified_ledger_seq": 0,
@@ -139,13 +172,40 @@
                     "symbol": "CountryCount"
                   },
                   {
-                    "string": "NG"
+                    "string": "KE"
                   }
                 ]
               },
               "durability": "persistent",
               "val": {
                 "u32": 1
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 1555200
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+              "key": {
+                "vec": [
+                  {
+                    "symbol": "CountryCount"
+                  },
+                  {
+                    "string": "NG"
+                  }
+                ]
+              },
+              "durability": "persistent",
+              "val": {
+                "u32": 0
               }
             }
           },
@@ -178,7 +238,7 @@
                       "symbol": "category"
                     },
                     "val": {
-                      "u32": 1
+                      "u32": 0
                     }
                   },
                   {
@@ -186,7 +246,7 @@
                       "symbol": "country"
                     },
                     "val": {
-                      "string": "NG"
+                      "string": "KE"
                     }
                   },
                   {
@@ -194,7 +254,7 @@
                       "symbol": "name"
                     },
                     "val": {
-                      "string": "Ikeja General Clinic"
+                      "string": "Renamed Clinic"
                     }
                   },
                   {
@@ -486,7 +546,7 @@
           "v0": {
             "topics": [
               {
-                "symbol": "provider_category_changed"
+                "symbol": "provider_updated"
               },
               {
                 "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M"
@@ -496,10 +556,18 @@
               "map": [
                 {
                   "key": {
-                    "symbol": "category"
+                    "symbol": "country"
                   },
                   "val": {
-                    "u32": 1
+                    "string": "KE"
+                  }
+                },
+                {
+                  "key": {
+                    "symbol": "name"
+                  },
+                  "val": {
+                    "string": "Renamed Clinic"
                   }
                 }
               ]

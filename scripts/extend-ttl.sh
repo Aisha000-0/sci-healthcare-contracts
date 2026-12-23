@@ -27,7 +27,7 @@ set -euo pipefail
 
 NETWORK="${1:-testnet}"
 EXTEND_IDENTITY="${EXTEND_IDENTITY:-sci-admin}"
-# 30 days in ledgers (matches INSTANCE_TTL_EXTEND in contracts/common/src/lib.rs)
+# 30 days in ledgers (matches INSTANCE_TTL_EXTEND in contracts/common/src/ttl.rs)
 LEDGERS="${LEDGERS:-518400}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

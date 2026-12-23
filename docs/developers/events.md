@@ -139,6 +139,9 @@ admin or provider calls.
 | `service_availability_changed` | `provider: Address`, `code: u32` | `available: bool` | `set_service_available` |
 | `attester_added` | `attester: Address` | — (empty map) | `add_attester` |
 | `attester_removed` | `attester: Address` | — (empty map) | `remove_attester` |
+| `voucher_contract_set` | `admin: Address` | `voucher: Address` | `set_voucher_contract` |
+| `attestation_recorded` | `attester: Address` | `voucher_id: u64`, `attestations: u32` (new total) | the voucher contract's `attest` |
+| `dispute_upheld_recorded` | `attester: Address` | `voucher_id: u64`, `disputes_upheld: u32` (new total) | `resolve_dispute` (funder wins), `resolve_split` with `to_provider == 0` |
 | `admin_proposed` | `admin: Address` | `pending_admin: Address` | `propose_admin` |
 | `admin_changed` | — | `new_admin: Address` | `accept_admin` |
 
@@ -165,6 +168,10 @@ Notes:
 | `voucher_refunded` | `funder: Address` | `voucher_id: u64`, `amount: i128`, `service_code: u32` | `refund`, `resolve_dispute` (funder wins), `resolve_split` with `to_provider == 0` |
 | `voucher_amount_reduced` | `funder: Address` | `voucher_id: u64`, `service_code: u32`, `previous_amount: i128`, `amount: i128`, `refunded: i128` | `reduce_amount` |
 | `dispute_resolved` | `admin: Address` | `voucher_id: u64`, `refunded_funder: bool`, `to_provider: i128`, `fee: i128`, `to_funder: i128` | `resolve_dispute`, `resolve_split` |
+| `claim_released` | `provider: Address` | `voucher_id: u64` | `release_claim` |
+| `dispute_bond_changed` | `admin: Address` | `bps: u32` | `set_dispute_bond_bps` |
+| `dispute_bond_posted` | `funder: Address` | `voucher_id: u64`, `amount: i128` | `dispute`, when a bond is configured |
+| `dispute_bond_released` | `funder: Address`, `provider: Address` | `voucher_id: u64`, `returned: i128`, `forfeited: i128` | `resolve_dispute`, `resolve_split`, `refund`, when a bond was posted |
 | `attestation_cap_changed` | `admin: Address` | `cap: u32` | `set_attestation_cap` |
 | `admin_proposed` | `admin: Address` | `pending_admin: Address` | `propose_admin` |
 | `admin_changed` | — | `new_admin: Address` | `accept_admin` |
@@ -186,6 +193,9 @@ Notes:
 - `voucher_settled.attester_share` is the part of `fee` paid to the attester;
   the fee account receives `fee - attester_share`. The attester share is carved
   out of the fee, so `net + fee == amount` still holds.
+- `dispute_bond_released` splits the bond: `returned` went to the funder and
+  `forfeited` to the clinic, and the two sum to the `amount` of the earlier
+  `dispute_bond_posted`. The bond is never part of the voucher's own `amount`.
 - `voucher_amount_reduced` is emitted when a funder takes back an overpayment
   before the clinic claims the voucher. `refunded` is
   `previous_amount - amount`, and the voucher keeps the lower `amount`.

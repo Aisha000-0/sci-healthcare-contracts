@@ -53,7 +53,7 @@ pub struct MinterChanged {
 
 pub use sci_common::AdminChanged;
 pub use sci_common::AdminProposed;
-pub use sci_common::Upgraded;
+pub use sci_common_upgrade::Upgraded;
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]

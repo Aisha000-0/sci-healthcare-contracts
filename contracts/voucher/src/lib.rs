@@ -55,10 +55,11 @@ use soroban_sdk::{contract, contractimpl, token, Address, Bytes, BytesN, Env, St
 #[allow(unused_imports)]
 pub use events::{
     AdminChanged, AdminProposed, AttestationCapChanged, ClaimReleased, CoFunderRefunded,
-    DisputeResolved, DisputeResponded, DisputeWindowBoundsChanged, EscrowCapChanged, Initialized,
-    PresenceThresholdChanged, VoucherAmountReduced, VoucherAttested, VoucherClaimed,
-    VoucherCoFunded, VoucherCreated, VoucherDeclined, VoucherDisputed, VoucherReassigned,
-    VoucherRedirected, VoucherRefunded, VoucherSettled,
+    DisputeBondChanged, DisputeBondPosted, DisputeBondReleased, DisputeResolved, DisputeResponded,
+    DisputeWindowBoundsChanged, EscrowCapChanged, Initialized, PresenceThresholdChanged,
+    VoucherAmountReduced, VoucherAttested, VoucherClaimed, VoucherCoFunded, VoucherCreated,
+    VoucherDeclined, VoucherDisputed, VoucherReassigned, VoucherRedirected, VoucherRefunded,
+    VoucherSettled,
 };
 pub use interfaces::{ReceiptClient, RegistryClient};
 pub use types::{
@@ -68,12 +69,13 @@ pub use types::{
 
 use storage::{
     bump_next_id, decrease_open_escrow, extend_instance, has_config, increase_open_escrow,
-    peek_next_id, read_attestation_cap, read_attestations, read_config, read_dispute_window_bounds,
-    read_escrow_cap, read_exposure, read_open_escrow, read_options, read_pending_max_amount,
-    read_presence_threshold, read_voucher, read_voucher_without_extend, write_attestation_cap,
-    write_attestations, write_config, write_dispute_window_bounds, write_escrow_cap,
-    write_exposure, write_options, write_pending_max_amount, write_presence_threshold,
-    write_voucher,
+    peek_next_id, read_attestation_cap, read_attestations, read_config, read_dispute_bond,
+    read_dispute_bond_bps, read_dispute_window_bounds, read_escrow_cap, read_exposure,
+    read_open_escrow, read_options, read_pending_max_amount, read_presence_threshold, read_voucher,
+    read_voucher_without_extend, remove_dispute_bond, write_attestation_cap, write_attestations,
+    write_config, write_dispute_bond, write_dispute_bond_bps, write_dispute_window_bounds,
+    write_escrow_cap, write_exposure, write_options, write_pending_max_amount,
+    write_presence_threshold, write_voucher,
 };
 
 const BPS_DENOMINATOR: i128 = 10_000;
@@ -89,6 +91,9 @@ pub const MAX_OVERPAY_BPS: u32 = 2_000;
 /// the funder noticed and disputed. The grace period gives an attester
 /// that is merely slow time to confirm care that happened near expiry.
 pub const CLAIM_GRACE_SECS: u64 = 7 * 24 * 60 * 60;
+/// Ceiling on the dispute bond. 10% of the voucher: enough to deter a
+/// frivolous dispute, never enough to price a funder out of a real one.
+pub const MAX_DISPUTE_BOND_BPS: u32 = 1_000;
 /// How long an admin has to resolve a dispute before anyone may refund it
 /// to the funder. Thirty days.
 pub const DISPUTE_RESOLUTION_SECS: u64 = 30 * 24 * 60 * 60;
@@ -750,10 +755,17 @@ impl VoucherEscrow {
             outcome_code,
         }
         .publish(&env);
+        Self::record_attestation(&env, &config, &voucher);
         Ok(())
     }
 
     /// Funder contests the claim before the dispute window closes.
+    ///
+    /// When a dispute bond is configured, this also moves the bond —
+    /// `get_dispute_bond_bps()` of the voucher amount, rounded down — from the
+    /// funder into escrow. It comes back if the dispute is upheld or never
+    /// resolved, and goes to the clinic if it is rejected; see
+    /// `release_bond`. With no bond configured, disputing is free.
     pub fn dispute(
         env: Env,
         funder: Address,
@@ -784,6 +796,23 @@ impl VoucherEscrow {
         voucher.status = VoucherStatus::Disputed;
         voucher.disputed_at = now;
         write_voucher(&env, &mut voucher);
+
+        // Fixed now: a later change of the setting cannot alter a bond that
+        // has already been posted.
+        let bond = Self::bps_of(voucher.amount, read_dispute_bond_bps(&env))?;
+        if bond > 0 {
+            let config = read_config(&env)?;
+            write_dispute_bond(&env, voucher_id, bond);
+            increase_open_escrow(&env, bond)?;
+            let token_client = token::Client::new(&env, &config.token);
+            Self::receive(&env, &token_client, &funder, bond)?;
+            DisputeBondPosted {
+                funder: funder.clone(),
+                voucher_id,
+                amount: bond,
+            }
+            .publish(&env);
+        }
 
         VoucherDisputed {
             funder,
@@ -877,7 +906,10 @@ impl VoucherEscrow {
             return Err(VoucherError::NotYetExpired);
         }
 
-        Self::pay_back(&env, &config, &mut voucher)
+        Self::pay_back(&env, &config, &mut voucher)?;
+        // A dispute nobody resolved in time was not rejected, so a bond, if
+        // any, goes back in full.
+        Self::release_bond(&env, &config, &voucher, 0)
     }
 
     /// Admin resolves a dispute. `refund_funder` picks the winner.
@@ -906,6 +938,10 @@ impl VoucherEscrow {
             Self::pay_back(&env, &config, &mut voucher)?;
         } else {
             Self::pay_out(&env, &config, &mut voucher)?;
+        }
+        Self::release_bond(&env, &config, &voucher, to_provider)?;
+        if refund_funder {
+            Self::record_dispute_upheld(&env, &config, &voucher);
         }
 
         // Published last: the event is only emitted for a resolution whose
@@ -958,6 +994,10 @@ impl VoucherEscrow {
         let to_funder = voucher.amount - to_provider;
 
         Self::pay_split(&env, &config, &mut voucher, to_provider, fee, to_funder)?;
+        Self::release_bond(&env, &config, &voucher, to_provider)?;
+        if to_provider == 0 {
+            Self::record_dispute_upheld(&env, &config, &voucher);
+        }
 
         DisputeResolved {
             admin,
@@ -1065,6 +1105,25 @@ impl VoucherEscrow {
         Ok(())
     }
 
+    /// Sets the bond a funder posts to dispute, in basis points of the voucher
+    /// amount. `0`, the default, makes disputing free; the most allowed is
+    /// `MAX_DISPUTE_BOND_BPS` (`InvalidDisputeBond`).
+    ///
+    /// Applies to disputes raised afterwards. A bond already posted keeps the
+    /// amount it was posted with.
+    pub fn set_dispute_bond_bps(env: Env, admin: Address, bps: u32) -> Result<(), VoucherError> {
+        let config = read_config(&env)?;
+        common::require_admin(&config.admin, &admin)?;
+        if bps > MAX_DISPUTE_BOND_BPS {
+            return Err(VoucherError::InvalidDisputeBond);
+        }
+
+        write_dispute_bond_bps(&env, bps);
+        extend_instance(&env);
+        DisputeBondChanged { admin, bps }.publish(&env);
+        Ok(())
+    }
+
     /// Schedules a new maximum voucher amount at least 24 hours in advance.
     ///
     /// Replacing a pending change restarts the notice period. The active cap
@@ -1135,6 +1194,17 @@ impl VoucherEscrow {
     /// means the protocol imposes no requirement.
     pub fn get_presence_threshold(env: Env) -> i128 {
         read_presence_threshold(&env)
+    }
+
+    /// Bond a funder posts to dispute, in basis points of the voucher amount;
+    /// `0` means disputing is free.
+    pub fn get_dispute_bond_bps(env: Env) -> u32 {
+        read_dispute_bond_bps(&env)
+    }
+
+    /// Bond currently held for a voucher's open dispute; `0` when none is.
+    pub fn get_dispute_bond(env: Env, voucher_id: u64) -> i128 {
+        read_dispute_bond(&env, voucher_id)
     }
 
     /// The clinic's open vouchers: how many, and how much they escrow.
@@ -1241,7 +1311,8 @@ impl VoucherEscrow {
     /// Read-only solvency check: `(open_escrow, token_balance)`.
     ///
     /// `open_escrow` is the running total of amounts belonging to vouchers
-    /// that have been funded and not yet settled or refunded. `token_balance`
+    /// that have been funded and not yet settled or refunded, plus the bonds
+    /// of open disputes. `token_balance`
     /// is the contract's actual balance of the settlement token. The two are
     /// equal when the accounting is correct; anything else is a bug or tokens
     /// sent to the contract outside a voucher.
@@ -1647,35 +1718,6 @@ impl VoucherEscrow {
         }
     }
 
-    /// Records a receipt in the receipt book for care that was paid for.
-    ///
-    /// `amount` is the portion of the voucher that reached the provider for
-    /// delivered care: the whole voucher at settlement, or the provider's
-    /// share of a redirect. The fee is the protocol fee on that amount and the
-    /// net is what the clinic keeps, so the receipt's `fee + net` always
-    /// equals `amount`. The voucher contract is the receipt book's sole
-    /// minter; it authorises this sub-call on its own behalf.
-    fn mint_receipt(
-        env: &Env,
-        config: &Config,
-        voucher: &Voucher,
-        amount: i128,
-    ) -> Result<(), VoucherError> {
-        let fee = Self::fee_for(amount, config.fee_bps)?;
-        let net = amount - fee;
-        ReceiptClient::new(env, &config.receipt_book).mint(
-            &env.current_contract_address(),
-            &voucher.id,
-            &voucher.beneficiary_ref,
-            &voucher.provider,
-            &voucher.service_code,
-            &amount,
-            &fee,
-            &net,
-        );
-        Ok(())
-    }
-
     /// Pays the provider, splits the fee between the attester and the fee
     /// account, and mints the care receipt.
     ///
@@ -1777,6 +1819,103 @@ impl VoucherEscrow {
             Self::mint_receipt(env, config, voucher, to_provider)?;
         }
         Ok(())
+    }
+
+    /// Pays out the bond of a dispute that has just ended, if one was posted.
+    ///
+    /// The clinic receives the share of the bond that matches its share of the
+    /// voucher, and the funder the rest: all of it back when the dispute is
+    /// upheld in full, none when it is rejected, and pro rata on a split
+    /// (rounded in the funder's favour). A forfeited bond goes to the clinic,
+    /// which waited for its money, and not to the protocol, whose admin
+    /// decides the dispute and must not profit from rejecting it.
+    fn release_bond(
+        env: &Env,
+        config: &Config,
+        voucher: &Voucher,
+        to_provider: i128,
+    ) -> Result<(), VoucherError> {
+        let bond = read_dispute_bond(env, voucher.id);
+        if bond == 0 {
+            return Ok(());
+        }
+        let forfeited = bond
+            .checked_mul(to_provider)
+            .and_then(|share| share.checked_div(voucher.amount))
+            .ok_or(VoucherError::MathOverflow)?;
+        let returned = bond - forfeited;
+
+        // Removed before any transfer, so it can never be paid out twice.
+        remove_dispute_bond(env, voucher.id);
+        let token_client = token::Client::new(env, &config.token);
+        Self::ensure_escrow_covers(env, &token_client, bond)?;
+        if returned > 0 {
+            Self::send(env, &token_client, &voucher.funder, returned)?;
+        }
+        if forfeited > 0 {
+            Self::send(env, &token_client, &voucher.provider, forfeited)?;
+        }
+        decrease_open_escrow(env, bond)?;
+
+        DisputeBondReleased {
+            funder: voucher.funder.clone(),
+            provider: voucher.provider.clone(),
+            voucher_id: voucher.id,
+            returned,
+            forfeited,
+        }
+        .publish(env);
+        Ok(())
+    }
+
+    /// Counts an attestation in the registry.
+    ///
+    /// Best effort, like `record_dispute_upheld`: a registry that has not
+    /// named this contract refuses the call, and statistics must never stop
+    /// care from being attested or a funder from being refunded.
+    fn record_attestation(env: &Env, config: &Config, voucher: &Voucher) {
+        if let Some(attester) = &voucher.attester {
+            let _ = RegistryClient::new(env, &config.registry).try_record_attestation(
+                &env.current_contract_address(),
+                attester,
+                &voucher.id,
+            );
+        }
+    }
+
+    /// Counts an upheld dispute against the attester of record, if any.
+    fn record_dispute_upheld(env: &Env, config: &Config, voucher: &Voucher) {
+        if let Some(attester) = &voucher.attester {
+            let _ = RegistryClient::new(env, &config.registry).try_record_dispute_upheld(
+                &env.current_contract_address(),
+                attester,
+                &voucher.id,
+            );
+        }
+    }
+
+    /// Mints the care receipt for `amount` gross, or fails with
+    /// `ReceiptMintFailed`, which rolls back the payout it belongs to.
+    fn mint_receipt(
+        env: &Env,
+        config: &Config,
+        voucher: &Voucher,
+        amount: i128,
+    ) -> Result<(), VoucherError> {
+        let fee = Self::fee_for(amount, config.fee_bps)?;
+        match ReceiptClient::new(env, &config.receipt_book).try_mint(
+            &env.current_contract_address(),
+            &voucher.id,
+            &voucher.beneficiary_ref,
+            &voucher.provider,
+            &voucher.service_code,
+            &amount,
+            &fee,
+            &(amount - fee),
+        ) {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(VoucherError::ReceiptMintFailed),
+        }
     }
 
     /// Returns the full escrowed amount to the funder. No fee is taken on

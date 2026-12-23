@@ -2,6 +2,8 @@
 
 Soroban supports upgrading a contract's WASM executable in place while preserving its instance and persistent storage state. This document describes the upgrade procedure, access controls, storage versioning, migration hooks, risks, rollback strategy, and user communication for the SCI Healthcare contracts (`registry`, `voucher`, `receipt`).
 
+This page is the reference. To carry out an upgrade, follow the [upgrade and migration runbook](developers/upgrade-runbook.md) step by step.
+
 ---
 
 ## 1. Access Control & Authorization
@@ -36,13 +38,13 @@ Soroban supports upgrading a contract's WASM executable in place while preservin
    - Record the SHA256 hash of the generated `.wasm` binary.
 
 2. **Testnet Rehearsal**:
-   - Deploy the new WASM byte-code to Stellar Testnet via `stellar contract install --wasm <path>`.
+   - Deploy the new WASM byte-code to Stellar Testnet via `stellar contract upload --wasm <path>`.
    - Call `upgrade` on a testnet instance of the contract using the testnet admin account.
    - Execute `migrate` if storage changes were introduced.
    - Verify post-upgrade state reads (e.g., active clinics, open vouchers, minted receipts) to ensure backward compatibility.
 
 3. **Ledger Upload on Target Network**:
-   - Install the new WASM onto the network using `stellar contract install --wasm <path>` or an authorized deployer script to obtain `new_wasm_hash`.
+   - Install the new WASM onto the network using `stellar contract upload --wasm <path>` or an authorized deployer script to obtain `new_wasm_hash`.
 
 4. **Execute Upgrade**:
    - Invoke `upgrade(admin, new_wasm_hash)`.

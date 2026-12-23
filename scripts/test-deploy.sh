@@ -36,7 +36,8 @@ Options:
 EOF
 }
 
-while [ $# -gt 0 ]; do
+# Every argument ends the script, so only the first one matters.
+if [ $# -gt 0 ]; then
   case "$1" in
   -h | --help)
     usage
@@ -51,7 +52,7 @@ while [ $# -gt 0 ]; do
     exit 2
     ;;
   esac
-done
+fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -159,6 +160,8 @@ grep -q '^USDC_CONTRACT_ID=CUSDCCONTRACTID$' "$env_file" ||
   fail "env file has the wrong token id"
 grep -q -- '--max_amount 1000000000' "$STELLAR_LOG" ||
   fail "voucher initialization did not receive the default maximum amount"
+grep -q -- '--id CREGISTRYCONTRACTID .* set_voucher_contract .*--voucher CVOUCHERCONTRACTID' "$STELLAR_LOG" ||
+  fail "the registry was not told which voucher contract records attester outcomes"
 grep -q 'Saved to ' "$TMP/first.out" || fail "first run has no summary"
 pass "first run deploys and writes the env file"
 

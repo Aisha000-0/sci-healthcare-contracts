@@ -138,6 +138,15 @@ fn bump_refuses_batches_over_the_limit() {
     assert_eq!(err, ReceiptError::BatchTooLarge);
 }
 
+/// Uploads the smallest wasm the host accepts — a header and the environment
+/// metadata section — for calls that only need a hash that is on the ledger.
+fn empty_wasm(env: &Env) -> BytesN<32> {
+    let mut wasm = std::vec::Vec::from(*b"\0asm\x01\0\0\0\0\x1e\x11contractenvmetav0");
+    wasm.extend([0, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0]);
+    env.deployer()
+        .upload_contract_wasm(soroban_sdk::Bytes::from_slice(env, &wasm))
+}
+
 fn bref(env: &Env, seed: u8) -> BytesN<32> {
     BytesN::from_array(env, &[seed; 32])
 }
@@ -1010,6 +1019,22 @@ const AUTH_MATRIX: &[AuthCase] = &[
         auth: Auth::Free("none (view)"),
     },
     AuthCase {
+        function: "bump",
+        auth: Auth::Free("none (permissionless)"),
+    },
+    AuthCase {
+        function: "get_storage_version",
+        auth: Auth::Free("none (view)"),
+    },
+    AuthCase {
+        function: "upgrade",
+        auth: signer("`admin`", admin_addr),
+    },
+    AuthCase {
+        function: "migrate",
+        auth: signer("`admin`", admin_addr),
+    },
+    AuthCase {
         function: "version",
         auth: Auth::Free("none (view)"),
     },
@@ -1079,6 +1104,19 @@ fn run_case(f: &AuthFixture, function: &str) -> CaseRun {
         "accept_minter" => {
             client.propose_minter(&f.f.admin, &f.new_minter);
             client.accept_minter(&f.new_minter);
+        }
+        "bump" => {
+            mint_one(&f.f);
+            client.bump(&soroban_sdk::Vec::from_array(env, [1u64]));
+        }
+        "get_storage_version" => {
+            client.get_storage_version();
+        }
+        "upgrade" => {
+            client.upgrade(&f.f.admin, &empty_wasm(env));
+        }
+        "migrate" => {
+            client.migrate(&f.f.admin);
         }
         "mint" => {
             mint_one(&f.f);

@@ -23,7 +23,7 @@ those lifetimes.
 | `ATTESTATIONS_TTL` | 34 560 | 2 | Fixed TTL for daily attestation counters. |
 
 The day figures are derived from the constants in
-[`contracts/common/src/lib.rs`](../../contracts/common/src/lib.rs) and pinned
+[`contracts/common/src/ttl.rs`](../../contracts/common/src/ttl.rs) and pinned
 by a test (`ttl_doc_tests::ttl_doc_figures_match_constants`) that fails if a
 constant changes without updating this document.
 
@@ -90,7 +90,7 @@ a schedule.
 
 ## Changing the constants
 
-1. Edit `contracts/common/src/lib.rs`.
+1. Edit `contracts/common/src/ttl.rs`.
 2. The test `ttl_doc_tests::ttl_doc_figures_match_constants` will fail until
    you also update the **Ledgers** and **≈ Days** columns in the table above.
 3. Update any downstream documentation that cites specific day counts.

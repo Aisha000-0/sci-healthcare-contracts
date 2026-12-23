@@ -87,6 +87,8 @@ The clinic may respond once with `respond_to_dispute(provider, voucher_id, respo
 
 Zero means no response. New codes may be added, but existing codes are never renumbered. The contract stores these codes without validating their meaning.
 
+The deployment may ask the funder for a refundable **dispute bond**. It comes back when the dispute is upheld or never resolved, and goes to the clinic when it is rejected. It is off by default; see [economics](economics.md#the-dispute-bond).
+
 ### Refunded
 
 The voucher expired unclaimed, the clinic was no longer active before it could be claimed, it was claimed but never attested within the grace period, a dispute was resolved in the funder's favour, or anyone refunded an unresolved dispute after 30 days. The **full** amount goes back — no fee is taken on care that did not happen.

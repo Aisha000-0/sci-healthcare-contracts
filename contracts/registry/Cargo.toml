@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 sci-common = { workspace = true }
+sci-common-upgrade = { workspace = true }
 soroban-sdk = { workspace = true }
 
 [dev-dependencies]

@@ -65,6 +65,8 @@
 * [Trying it by hand in Stellar Lab](developers/stellar-lab.md)
 * [Using a multisig admin](developers/multisig-admin.md)
 * [Mainnet launch checklist](developers/mainnet-checklist.md)
+* [Upgrade and migration runbook](developers/upgrade-runbook.md)
+* [Contract wasm size](developers/wasm-size.md)
 * [Security audit scope](developers/audit-scope.md)
 * [Incident response runbook](developers/incident-response.md)
 * [TTL policy](developers/ttl.md)
